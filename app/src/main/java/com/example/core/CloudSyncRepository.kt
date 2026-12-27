@@ -48,43 +48,85 @@ class CloudSyncRepository(context: Context) {
         auth.currentUser?.uid
             ?: throw IllegalStateException("Sign in with Google to use cloud backup.")
 
-    suspend fun checkForOsUpdates(installedVersionCode: Int): Result<OsUpdateInfo> {
+    /**
+     * Fetches ALL pending OS delta updates strictly newer than [installedVersionCode],
+     * sorted from OLDEST to NEWEST so skipped intermediate versions (e.g. 1.5 -> 1.6 -> 1.7 -> 2.0)
+     * are downloaded and applied in order.
+     */
+    suspend fun fetchPendingOsUpdates(installedVersionCode: Int): Result<List<OsUpdateInfo>> {
         val path = "os_updates"
         return try {
             val snapshot = db.collection(path)
-                .orderBy("versionCode", Query.Direction.DESCENDING)
-                .limit(1)
+                .whereGreaterThan("versionCode", installedVersionCode.toLong())
+                .orderBy("versionCode", Query.Direction.ASCENDING)
+                .limit(20)
                 .get()
                 .await()
-            val latest = snapshot.documents.firstOrNull()
-                ?.toObject(FirestoreOsUpdate::class.java)
-            if (latest != null && latest.versionCode.toInt() > installedVersionCode) {
-                Result.success(
+            val pending = snapshot.documents
+                .mapNotNull { it.toObject(FirestoreOsUpdate::class.java) }
+                .filter { it.versionCode.toInt() > installedVersionCode }
+                .sortedBy { it.versionCode }
+                .map { dto ->
                     OsUpdateInfo(
-                        id = latest.id,
-                        versionName = latest.versionName.ifBlank { "Experiment OS Update" },
-                        versionCode = latest.versionCode.toInt(),
-                        channel = latest.channel,
-                        changelog = latest.changelog.ifBlank { "New privacy and stability improvements." },
-                        updateAvailable = true
+                        id = dto.id,
+                        versionName = dto.versionName.ifBlank { "Experiment OS v${dto.versionCode}" },
+                        versionCode = dto.versionCode.toInt(),
+                        channel = dto.channel.ifBlank { "stable" },
+                        changelog = dto.changelog.ifBlank { "Incremental fixes and improvements." },
+                        updateAvailable = true,
+                        isDelta = dto.isDelta,
+                        baseVersionCode = dto.baseVersionCode.toInt(),
+                        isZipped = dto.isZipped,
+                        chunkCount = dto.chunkCount.toInt().coerceIn(0, 50),
+                        payloadSizeBytes = dto.payloadSizeBytes.coerceAtLeast(0L),
+                        sha256 = dto.sha256,
+                        downloadUrl = dto.downloadUrl
                     )
-                )
-            } else {
-                Result.success(
-                    OsUpdateInfo(
-                        versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
-                        versionCode = installedVersionCode,
-                        channel = "stable",
-                        changelog = "You are running the latest Experiment OS build.",
-                        updateAvailable = false
-                    )
-                )
-            }
+                }
+            Result.success(pending)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, FirestoreOpType.LIST, path)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Fetches all Base64 ZIP chunks for a delta update (> 1 MB split across chunk docs).
+     */
+    suspend fun fetchUpdateChunks(updateId: String, expectedCount: Int): Result<List<FirestoreOsUpdateChunk>> {
+        val safeCount = expectedCount.coerceIn(1, 50)
+        val path = "os_updates/$updateId/chunks"
+        return try {
+            val snapshot = db.collection("os_updates")
+                .document(updateId)
+                .collection("chunks")
+                .orderBy("index", Query.Direction.ASCENDING)
+                .limit(safeCount.toLong())
+                .get()
+                .await()
+            val chunks = snapshot.documents
+                .mapNotNull { it.toObject(FirestoreOsUpdateChunk::class.java) }
+                .sortedBy { it.index }
+            Result.success(chunks)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, FirestoreOpType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun checkForOsUpdates(installedVersionCode: Int): Result<OsUpdateInfo> {
+        return fetchPendingOsUpdates(installedVersionCode).map { list ->
+            list.lastOrNull() ?: OsUpdateInfo(
+                versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
+                versionCode = installedVersionCode,
+                channel = "stable",
+                changelog = "You are running the latest Experiment OS build.",
+                updateAvailable = false
+            )
         }
     }
 

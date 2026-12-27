@@ -194,11 +194,11 @@
       </div>
     </div>
 
-    <a id="download-link" class="btn-primary" href="./Experiment-OS-latest.apk" download="Experiment-OS-latest.apk">
-      ⬇ Download Experiment OS 2.0.0 APK (~34 MB)
+    <a id="download-link" class="btn-primary" href="https://github.com/olafenwaabdulrahman/Experiment-OS/releases/latest/download/Experiment-OS-latest.apk" rel="noopener">
+      ⬇ Download Experiment OS 2.0.0 APK
     </a>
-    <a id="releases-link" class="btn-secondary" href="https://github.com/olafenwaabdulrahman/Experiment-OS" rel="noopener">
-      View Source &amp; Updates on GitHub
+    <a id="releases-link" class="btn-secondary" href="https://github.com/olafenwaabdulrahman/Experiment-OS/releases" rel="noopener">
+      View All Releases on GitHub
     </a>
 
     <section class="steps">
@@ -210,7 +210,7 @@
         <li>Tap <strong>Install</strong>, then launch <strong>Experiment OS</strong>.</li>
       </ol>
       <p class="note" id="repo-note">
-        Direct single-file Android APK download. Works on Android 7.0+ phones and tablets.
+        Downloads directly from the latest GitHub Release (automatically built by GitHub Actions). Works on Android 7.0+ phones and tablets.
       </p>
     </section>
   </main>
@@ -219,11 +219,14 @@
     (function () {
       const host = window.location.hostname;
       const parts = window.location.pathname.split("/").filter(Boolean);
-      const repoLink = document.getElementById("releases-link");
+      const downloadLink = document.getElementById("download-link");
+      const releasesLink = document.getElementById("releases-link");
       if (host.endsWith(".github.io") && parts.length >= 1) {
         const owner = host.replace(".github.io", "");
         const repo = parts[0];
-        repoLink.href = "https://github.com/" + owner + "/" + repo;
+        const repoUrl = "https://github.com/" + owner + "/" + repo;
+        downloadLink.href = repoUrl + "/releases/latest/download/Experiment-OS-latest.apk";
+        releasesLink.href = repoUrl + "/releases";
       }
     })();
   </script>

@@ -63,6 +63,9 @@ data class ExperimentOsUiState(
         versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
         versionCode = UpdateCleanupManager.CURRENT_VERSION_CODE
     ),
+    val pendingUpdates: List<OsUpdateInfo> = emptyList(),
+    val deltaUpdateBusy: Boolean = false,
+    val deltaUpdateProgress: String? = null,
     val keyFingerprint: String = "",
     val hardwareKeyReady: Boolean = true,
     val vpnState: VpnRuntimeState = VpnRuntimeState(),
@@ -215,11 +218,29 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
         // Optional silent Firestore update check on startup if enabled
         if (loaded.settings.autoUpdateCheck) {
             viewModelScope.launch {
-                cloudRepository.checkForOsUpdates(UpdateCleanupManager.CURRENT_VERSION_CODE)
-                    .onSuccess { info ->
-                        _state.update { it.copy(osUpdateInfo = info) }
-                        if (info.updateAvailable && info.versionCode > loaded.settings.updateBannerDismissedCode) {
-                            postNotification("OS Update Available", "${info.versionName}: ${info.changelog}", "SYSTEM")
+                val baseVer = maxOf(loaded.settings.installedVersionCode, UpdateCleanupManager.CURRENT_VERSION_CODE)
+                cloudRepository.fetchPendingOsUpdates(baseVer)
+                    .onSuccess { list ->
+                        val latest = list.lastOrNull()
+                        if (latest != null) {
+                            _state.update { it.copy(pendingUpdates = list, osUpdateInfo = latest) }
+                            if (latest.versionCode > loaded.settings.updateBannerDismissedCode) {
+                                val countNote = if (list.size > 1) "${list.size} sequential delta patches queued (${list.first().versionName} → ${latest.versionName})." else latest.changelog
+                                postNotification("OS Update Available", "${latest.versionName}: $countNote", "SYSTEM")
+                            }
+                        } else {
+                            _state.update {
+                                it.copy(
+                                    pendingUpdates = emptyList(),
+                                    osUpdateInfo = OsUpdateInfo(
+                                        versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
+                                        versionCode = baseVer,
+                                        channel = "stable",
+                                        changelog = "You are running the latest Experiment OS build.",
+                                        updateAvailable = false
+                                    )
+                                )
+                            }
                         }
                     }
             }
@@ -1503,12 +1524,17 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
             }
             RiaCommandResult.RouteToCloudAi -> {
                 if (st.settings.riaOfflineOnly) {
-                    appendRiaBot(
-                        "Ria Offline-Only mode is enabled in Privacy Settings, so I kept this query off the network. Disable it in Settings → Privacy Dashboard to use cloud research.",
-                        "Blocked Offline",
-                        "Privacy Gate"
-                    )
-                    logPrivacyEvent("RIA_OFFLINE_GATE", "Blocked cloud AI query per offline-only setting")
+                    val offlineDocsAnswer = RiaDocsKnowledge.findOfflineAnswer(appContext, text)
+                    if (offlineDocsAnswer != null) {
+                        appendRiaBot(offlineDocsAnswer, "Offline Docs", "Experiment OS Docs")
+                    } else {
+                        appendRiaBot(
+                            "Ria Offline-Only mode is enabled in Privacy Settings, so I kept this query off the network. Ask me about Experiment OS features/how-to guides or disable Offline-Only in Settings → Privacy Dashboard.",
+                            "Blocked Offline",
+                            "Privacy Gate"
+                        )
+                        logPrivacyEvent("RIA_OFFLINE_GATE", "Blocked cloud AI query per offline-only setting")
+                    }
                     return
                 }
                 val useGemma = when (st.settings.riaAiEngine) {
@@ -1517,6 +1543,8 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                     RiaAiEngine.AUTO -> gemmaRepository.isApiKeyConfigured()
                 }
                 val modeBadge = if (useGemma) "Gemma 4 31B" else "Firebase AI"
+                val docsContext = RiaDocsKnowledge.buildSystemDocsContext(appContext)
+                val offlineFallback = RiaDocsKnowledge.findOfflineAnswer(appContext, text)
 
                 riaJob?.cancel()
                 val msgId = UUID.randomUUID().toString()
@@ -1529,9 +1557,9 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                 riaJob = viewModelScope.launch {
                     try {
                         val flow = if (useGemma) {
-                            gemmaRepository.generateAnswer(text)
+                            gemmaRepository.generateAnswer(text, docsContext)
                         } else {
-                            aiRepository.streamAnswer(text)
+                            aiRepository.streamAnswer(text, docsContext)
                         }
                         flow.collect { cloudState ->
                             _state.update { current ->
@@ -1546,7 +1574,13 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                                     is RiaCloudState.Error -> current.copy(
                                         riaCloudState = cloudState,
                                         riaMessages = current.riaMessages.map { m ->
-                                            if (m.id == msgId) m.copy(text = cloudState.message, modeLabel = "Error", actionBadge = "Offline Ready") else m
+                                            if (m.id == msgId) {
+                                                if (offlineFallback != null) {
+                                                    m.copy(text = offlineFallback, modeLabel = "Offline Docs", actionBadge = "Docs Fallback")
+                                                } else {
+                                                    m.copy(text = cloudState.message, modeLabel = "Error", actionBadge = "Offline Ready")
+                                                }
+                                            } else m
                                         }
                                     )
                                     RiaCloudState.Idle -> current.copy(riaCloudState = cloudState)
@@ -1660,21 +1694,44 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
         _state.update { it.copy(terminalLines = (it.terminalLines + outLine).takeLast(120), telemetry = t) }
     }
 
-    // Optional Cloud Backup & OS Updates (Firestore)
+    // Optional Cloud Backup & Sequential Delta OS Updates (Firestore)
     fun checkForOsUpdates() {
         viewModelScope.launch {
-            _state.update { it.copy(cloudBusy = true, cloudStatusMessage = "Checking Firestore for OS updates...") }
-            cloudRepository.checkForOsUpdates(_state.value.settings.installedVersionCode)
-                .onSuccess { info ->
-                    _state.update {
-                        it.copy(
-                            cloudBusy = false,
-                            osUpdateInfo = info,
-                            cloudStatusMessage = if (info.updateAvailable) "Update available: ${info.versionName}" else "Experiment OS is up to date."
-                        )
-                    }
-                    if (info.updateAvailable) {
-                        postNotification("OS Update Available", "${info.versionName}: ${info.changelog}", "SYSTEM")
+            val baseVer = maxOf(_state.value.settings.installedVersionCode, UpdateCleanupManager.CURRENT_VERSION_CODE)
+            _state.update { it.copy(cloudBusy = true, cloudStatusMessage = "Checking Firestore for pending delta updates...") }
+            cloudRepository.fetchPendingOsUpdates(baseVer)
+                .onSuccess { list ->
+                    val latest = list.lastOrNull()
+                    if (latest != null) {
+                        val summary = if (list.size > 1) {
+                            "${list.size} sequential patches ready (${list.first().versionName} → ${latest.versionName})."
+                        } else {
+                            "Delta update available: ${latest.versionName}"
+                        }
+                        _state.update {
+                            it.copy(
+                                cloudBusy = false,
+                                pendingUpdates = list,
+                                osUpdateInfo = latest,
+                                cloudStatusMessage = summary
+                            )
+                        }
+                        postNotification("OS Update Available", summary, "SYSTEM")
+                    } else {
+                        _state.update {
+                            it.copy(
+                                cloudBusy = false,
+                                pendingUpdates = emptyList(),
+                                osUpdateInfo = OsUpdateInfo(
+                                    versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
+                                    versionCode = baseVer,
+                                    channel = "stable",
+                                    changelog = "Experiment OS is up to date.",
+                                    updateAvailable = false
+                                ),
+                                cloudStatusMessage = "Experiment OS is up to date."
+                            )
+                        }
                     }
                 }
                 .onFailure { e ->
@@ -1685,6 +1742,97 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Applies ALL queued delta updates strictly one version at a time from OLDEST to NEWEST.
+     * Large patches (> 1 MB) are downloaded as chunked Base64 ZIPs, verified with SHA-256,
+     * extracted safely into sandboxed storage, and cleaned up afterward.
+     */
+    fun applyPendingDeltaUpdates() {
+        val queue = _state.value.pendingUpdates.sortedBy { it.versionCode }
+        if (queue.isEmpty() || _state.value.deltaUpdateBusy) return
+
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    deltaUpdateBusy = true,
+                    deltaUpdateProgress = "Preparing ${queue.size} sequential update(s)..."
+                )
+            }
+            var appliedCount = 0
+            val remaining = queue.toMutableList()
+            var failureMessage: String? = null
+
+            for ((idx, update) in queue.withIndex()) {
+                _state.update {
+                    it.copy(deltaUpdateProgress = "[${idx + 1}/${queue.size}] Downloading ${update.versionName}...")
+                }
+
+                val chunks = if (update.chunkCount > 0) {
+                    val fetched = cloudRepository.fetchUpdateChunks(update.id, update.chunkCount)
+                    if (fetched.isFailure) {
+                        failureMessage = "Stopped before ${update.versionName}: failed to fetch ZIP chunks."
+                        break
+                    }
+                    fetched.getOrThrow()
+                } else {
+                    emptyList()
+                }
+
+                _state.update {
+                    it.copy(deltaUpdateProgress = "[${idx + 1}/${queue.size}] Applying ${update.versionName}...")
+                }
+
+                val result = withContext(Dispatchers.IO) {
+                    DeltaUpdateManager.applySingleDeltaPatch(appContext, update, chunks)
+                }
+
+                if (result.isSuccess) {
+                    val patch = result.getOrThrow()
+                    appliedCount++
+                    remaining.remove(update)
+                    RiaDocsKnowledge.invalidateCache()
+                    updateSettings { s ->
+                        s.copy(
+                            installedVersionCode = maxOf(s.installedVersionCode, update.versionCode),
+                            appliedPatchVersions = (s.appliedPatchVersions + update.versionCode).distinct().sorted(),
+                            updateBannerDismissedCode = 0
+                        )
+                    }
+                    postNotification("Patch Applied", patch.summary, "SYSTEM")
+                } else {
+                    failureMessage = "Stopped at ${update.versionName}: ${result.exceptionOrNull()?.localizedMessage ?: "patch failed"}"
+                    break
+                }
+            }
+
+            if (_state.value.settings.autoCleanupOnUpdate) {
+                val activeArchives = _state.value.vaultEntries.mapNotNull { it.archiveFileName.takeIf { n -> n.isNotBlank() } }.toSet()
+                val report = withContext(Dispatchers.IO) { UpdateCleanupManager.runStaleCleanup(appContext, activeArchives) }
+                _state.update { it.copy(cleanupReport = report) }
+            }
+
+            val latestRemaining = remaining.lastOrNull()
+            val finalStatus = failureMessage
+                ?: "Applied $appliedCount sequential delta update(s) cleanly. Ria docs are up to date."
+            _state.update {
+                it.copy(
+                    deltaUpdateBusy = false,
+                    deltaUpdateProgress = finalStatus,
+                    pendingUpdates = remaining,
+                    osUpdateInfo = latestRemaining ?: OsUpdateInfo(
+                        versionName = UpdateCleanupManager.CURRENT_VERSION_NAME,
+                        versionCode = it.settings.installedVersionCode,
+                        channel = "stable",
+                        changelog = "All delta updates applied cleanly.",
+                        updateAvailable = false
+                    ),
+                    cloudStatusMessage = finalStatus
+                )
+            }
+            showToast(if (failureMessage != null) failureMessage else "Applied $appliedCount update(s)!")
         }
     }
 

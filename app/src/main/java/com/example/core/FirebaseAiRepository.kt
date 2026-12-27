@@ -35,24 +35,16 @@ class FirebaseAiRepository {
                 "Answer questions clearly, concisely, and helpfully. Focus on accuracy and practical guidance."
     }
 
-    private fun buildModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private fun buildModel(modelName: String, level: ThinkingLevel, systemText: String = RIA_SYSTEM_PROMPT): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
-            systemInstruction = content { text(RIA_SYSTEM_PROMPT) },
+            systemInstruction = content { text(systemText) },
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
             }
         )
-
-    private val primaryModel by lazy {
-        buildModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
-    }
-
-    private val fallbackModel by lazy {
-        buildModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
-    }
 
     private fun isTransient(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
@@ -64,8 +56,11 @@ class FirebaseAiRepository {
         return false
     }
 
-    fun streamAnswer(prompt: String): Flow<RiaCloudState> = flow {
+    fun streamAnswer(prompt: String, docsSystemContext: String? = null): Flow<RiaCloudState> = flow {
         emit(RiaCloudState.Loading)
+        val systemText = docsSystemContext?.takeIf { it.isNotBlank() } ?: RIA_SYSTEM_PROMPT
+        val primaryModel = buildModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW, systemText = systemText)
+        val fallbackModel = buildModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL, systemText = systemText)
         try {
             val text = try {
                 withTimeout(PRIMARY_TIMEOUT_MS) {

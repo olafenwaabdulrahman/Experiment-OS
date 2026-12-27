@@ -141,6 +141,7 @@ class LocalOsStore(
                 put("lastSchemaVersion", s.lastSchemaVersion)
                 put("lastBackupAtMs", s.lastBackupAtMs)
                 put("installedVersionCode", s.installedVersionCode)
+                put("appliedPatchVersions", JSONArray(s.appliedPatchVersions))
             }
         )
 
@@ -396,7 +397,10 @@ class LocalOsStore(
             updateBannerDismissedCode = sObj.optInt("updateBannerDismissedCode", 0),
             lastSchemaVersion = sObj.optInt("lastSchemaVersion", 5),
             lastBackupAtMs = sObj.optLong("lastBackupAtMs", 0L),
-            installedVersionCode = sObj.optInt("installedVersionCode", UpdateCleanupManager.CURRENT_VERSION_CODE)
+            installedVersionCode = sObj.optInt("installedVersionCode", UpdateCleanupManager.CURRENT_VERSION_CODE),
+            appliedPatchVersions = sObj.optJSONArray("appliedPatchVersions")?.let { arr ->
+                (0 until arr.length()).map { arr.optInt(it) }.filter { it > 0 }.distinct().sorted()
+            } ?: emptyList()
         )
 
         val notesArr = root.optJSONArray("notes") ?: JSONArray()

@@ -37,7 +37,7 @@ class GemmaApiRepository {
         return key.isNotBlank() && key != "MY_GEMINI_API_KEY"
     }
 
-    fun generateAnswer(prompt: String): Flow<RiaCloudState> = flow {
+    fun generateAnswer(prompt: String, docsSystemContext: String? = null): Flow<RiaCloudState> = flow {
         val apiKey = try { BuildConfig.GEMINI_API_KEY } catch (_: Exception) { "" }
         if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
             emit(
@@ -48,6 +48,9 @@ class GemmaApiRepository {
             return@flow
         }
 
+        val systemText = docsSystemContext?.takeIf { it.isNotBlank() }
+            ?: "You are Ria, the built-in privacy-first assistant of Experiment OS. Answer concisely and accurately."
+
         emit(RiaCloudState.Loading)
         try {
             val payload = JSONObject().apply {
@@ -57,10 +60,7 @@ class GemmaApiRepository {
                         put(
                             "parts",
                             JSONArray().put(
-                                JSONObject().put(
-                                    "text",
-                                    "You are Ria, the built-in privacy-first assistant of Experiment OS. Answer concisely and accurately."
-                                )
+                                JSONObject().put("text", systemText)
                             )
                         )
                     }

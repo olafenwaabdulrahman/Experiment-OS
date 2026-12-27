@@ -69,6 +69,7 @@ object UpdateCleanupManager {
                 name.startsWith("apk_probe_") ||
                 name.startsWith("camera_tmp_") ||
                 name.startsWith("update_tmp_") ||
+                name.startsWith("update_patch_") ||
                 name.endsWith(".tmp")
             )
             if (isScratch) {

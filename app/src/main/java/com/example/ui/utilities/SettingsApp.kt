@@ -1367,7 +1367,7 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
             }
         }
         item {
-            SettingsCard("Experiment OS Updates (Firestore)") {
+            SettingsCard("Sequential Delta Updates (Firestore)") {
                 Text(
                     "${st.osUpdateInfo.versionName} (${st.osUpdateInfo.channel})",
                     style = MaterialTheme.typography.titleMedium,
@@ -1377,21 +1377,105 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
                 Text(st.osUpdateInfo.changelog, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Installed build v${UpdateCleanupManager.CURRENT_VERSION_CODE}. Update checks are completely optional — if a newer release appears, you can keep using this version and update whenever you choose. Cloud security rules stay strictly server-side on Firebase and are never bundled into this APK.",
+                    "Installed patch level v${maxOf(st.settings.installedVersionCode, UpdateCleanupManager.CURRENT_VERSION_CODE)}. Skipping versions applies each delta patch strictly oldest → newest. Large patches (> 1 MB) download as verified chunked ZIPs. Full native APK changes still require installing a rebuilt APK.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                if (st.pendingUpdates.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Queued Delta Patches (oldest → newest):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    st.pendingUpdates.sortedBy { it.versionCode }.forEachIndexed { idx, patch ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "${idx + 1}.",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = PrivacyEmerald
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${patch.versionName} (v${patch.versionCode})",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        buildString {
+                                            append(if (patch.chunkCount > 0) "Chunked ZIP (${patch.chunkCount} chunks)" else "Metadata/Docs delta")
+                                            if (patch.payloadSizeBytes > 0L) {
+                                                append(" • ${(patch.payloadSizeBytes / 1024L).coerceAtLeast(1L)} KB")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = viewModel::applyPendingDeltaUpdates,
+                        enabled = !st.deltaUpdateBusy && !st.cloudBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("install_delta_updates_button")
+                    ) {
+                        if (st.deltaUpdateBusy) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Applying Patches...")
+                        } else {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Install Delta Updates (${st.pendingUpdates.size})")
+                        }
+                    }
+                }
+
+                st.deltaUpdateProgress?.let { msg ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        msg,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = PrivacyEmerald
+                    )
+                }
+
+                if (st.settings.appliedPatchVersions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Applied patches: ${st.settings.appliedPatchVersions.joinToString(" → ") { "v$it" }}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
                 ToggleRow(
                     title = "Optional auto-check for updates on startup",
-                    subtitle = "Shows a dismissible banner when a newer release exists without forcing upgrades",
+                    subtitle = "Shows a dismissible banner when newer delta patches exist without forcing upgrades",
                     checked = st.settings.autoUpdateCheck,
                     onCheckedChange = { viewModel.updateSettings { s -> s.copy(autoUpdateCheck = it) } }
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 ToggleRow(
                     title = "Auto-clean outdated files on update",
-                    subtitle = "Deletes stale .tmp, .bak, .old, .apk, cache probes, and orphaned archives while keeping active vault items safe",
+                    subtitle = "Deletes stale .tmp, .bak, .old, .apk, patch ZIP staging files, and orphaned archives while keeping active vault items safe",
                     checked = st.settings.autoCleanupOnUpdate,
                     onCheckedChange = { viewModel.updateSettings { s -> s.copy(autoCleanupOnUpdate = it) } }
                 )
@@ -1407,7 +1491,7 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = viewModel::checkForOsUpdates,
-                        enabled = !st.cloudBusy,
+                        enabled = !st.cloudBusy && !st.deltaUpdateBusy,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("check_updates_button")

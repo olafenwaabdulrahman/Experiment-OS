@@ -115,7 +115,8 @@ data class OsSettings(
     val updateBannerDismissedCode: Int = 0,
     val lastSchemaVersion: Int = 5,
     val lastBackupAtMs: Long = 0L,
-    val installedVersionCode: Int = 200
+    val installedVersionCode: Int = 200,
+    val appliedPatchVersions: List<Int> = emptyList()
 )
 
 data class InstalledWebApp(
@@ -264,7 +265,14 @@ data class OsUpdateInfo(
     val versionCode: Int = 200,
     val channel: String = "stable",
     val changelog: String = "You are running the latest built-in Experiment OS privacy build.",
-    val updateAvailable: Boolean = false
+    val updateAvailable: Boolean = false,
+    val isDelta: Boolean = true,
+    val baseVersionCode: Int = 0,
+    val isZipped: Boolean = false,
+    val chunkCount: Int = 0,
+    val payloadSizeBytes: Long = 0L,
+    val sha256: String = "",
+    val downloadUrl: String = ""
 )
 
 @Keep
@@ -287,7 +295,23 @@ data class FirestoreOsUpdate(
     val versionName: String = "",
     val versionCode: Long = 0L,
     val channel: String = "stable",
-    val changelog: String = ""
+    val changelog: String = "",
+    val isDelta: Boolean = true,
+    val baseVersionCode: Long = 0L,
+    val isZipped: Boolean = false,
+    val chunkCount: Long = 0L,
+    val payloadSizeBytes: Long = 0L,
+    val sha256: String = "",
+    val downloadUrl: String = ""
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreOsUpdateChunk(
+    @DocumentId val id: String = "",
+    val index: Long = 0L,
+    val totalChunks: Long = 0L,
+    val dataBase64: String = ""
 )
 
 data class PersistedOsBundle(

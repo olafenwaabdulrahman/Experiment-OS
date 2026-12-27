@@ -1,6 +1,8 @@
 name: Build & Publish Experiment OS APK
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -13,10 +15,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -42,6 +44,11 @@ jobs:
             echo "sdkmanager not found at $SDKMANAGER; relying on preinstalled SDK and Gradle auto-download"
           fi
           ls -la "$SDK_ROOT/platforms" || true
+          if [ -f app/google-services.json ]; then
+            echo "google-services.json: present"
+          else
+            echo "google-services.json: missing (passthrough mode active)"
+          fi
 
       - name: Prepare debug signing keystore
         shell: bash
@@ -64,8 +71,10 @@ jobs:
       - name: Build Experiment OS APK
         shell: bash
         run: |
+          sed -i 's/\r$//' ./gradlew 2>/dev/null || true
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace 2>&1 | tee build_output.log
 
       - name: Prepare downloadable APK files
         shell: bash
@@ -85,7 +94,7 @@ jobs:
           ls -lh "$APK_OUT" "Experiment-OS-latest.apk"
 
       - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Experiment-OS-APK
           path: |
@@ -94,6 +103,7 @@ jobs:
           retention-days: 90
 
       - name: Publish APK to GitHub Releases
+        id: publish_release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -104,3 +114,36 @@ jobs:
             --title "Experiment OS v${VERSION} (Build ${GITHUB_RUN_NUMBER})" \
             --notes "$(printf '%b' "$NOTES")" \
             --latest
+          {
+            echo "### ✅ Experiment OS v${VERSION} APK Published"
+            echo ""
+            echo "- **Latest Release APK:** https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Experiment-OS-latest.apk"
+            echo "- **All Releases:** https://github.com/${GITHUB_REPOSITORY}/releases"
+            echo "- **GitHub Pages Site:** Will automatically serve the latest APK from Releases."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write failure diagnostics to run summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### ❌ Experiment OS APK Build Failed"
+            echo ""
+            if [ -f build_output.log ]; then
+              echo "Last 80 lines of Gradle build log:"
+              echo '```text'
+              tail -n 80 build_output.log
+              echo '```'
+            else
+              echo "Failure occurred before Gradle build started. Check the failing step above (SDK setup or Release permissions)."
+              echo "If Release publishing failed, confirm **Settings → Actions → General → Workflow permissions** is set to **Read and write permissions**."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log on failure
+        if: failure() && hashFiles('build_output.log') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-failure-log
+          path: build_output.log
+          retention-days: 14

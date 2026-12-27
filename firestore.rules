@@ -46,11 +46,18 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // Read-only OS updates metadata (admins/backend publish updates via Admin SDK)
+    // Read-only OS incremental delta updates metadata & chunked ZIP payloads
+    // Admins/backend publish releases and chunks via Admin SDK only.
     match /os_updates/{updateId} {
       allow get: if isValidId(updateId);
-      allow list: if request.query.limit != null && request.query.limit <= 5;
+      allow list: if request.query.limit != null && request.query.limit <= 20;
       allow create, update, delete: if false;
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(updateId) && isValidId(chunkId);
+        allow list: if isValidId(updateId) && request.query.limit != null && request.query.limit <= 50;
+        allow create, update, delete: if false;
+      }
     }
 
     // Optional cross-device encrypted backups strictly isolated to owner
