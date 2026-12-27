@@ -1,8 +1,6 @@
 name: Build & Publish Experiment OS APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:

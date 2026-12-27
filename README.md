@@ -2,21 +2,16 @@
 
 A privacy-focused Android OS environment and home screen launcher for phones and tablets.
 
-## How to download a single installable APK (from GitHub)
+## Download & Install (Single APK)
 
-GitHub stores source code folders and files by default. This repository includes a **GitHub Actions workflow** (`.github/workflows/build-apk.yml`) that automatically builds a single installable APK every time you push/sync updates.
+### Option 1: Download Directly from GitHub
+1. Open **`docs/Experiment-OS-latest.apk`** in this repository.
+2. Tap **Download raw file** (~34 MB).
+3. Open the downloaded file on your Android phone or tablet, allow installing from your browser/Files app if prompted, and tap **Install**.
 
-### Option 1: Direct Download from GitHub Releases
-1. Sync/push this project to GitHub.
-2. Open your repository on GitHub and tap the **Actions** tab.
-3. Wait for **Build & Publish Experiment OS APK** to finish (green checkmark).
-4. Open the **Releases** section on your repository page and download **`Experiment-OS-latest.apk`** (a single file).
-5. Open the file on your Android device, allow installing unknown apps if prompted, and tap **Install**.
-
-### Option 2: Turn on the Public APK Download Website (GitHub Pages)
+### Option 2: Public Download Website (GitHub Pages)
 1. In your GitHub repository, open **Settings → Pages**.
-2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
-3. Choose branch **`main`** (or `master`) and folder **`/docs`**, then tap **Save**.
-4. Share the generated `https://<your-username>.github.io/<repo-name>/` website link with anyone so they can download the single APK directly.
+2. Set **Source** to **Deploy from a branch**, pick **`main`** and folder **`/docs`**, then tap **Save**.
+3. Share the generated website link (`https://<your-username>.github.io/<repo-name>/`) so anyone can download the single APK in one tap.
 
-> **Note:** Make sure your GitHub repository is set to **Public** if you want other people to download the APK without signing into GitHub.
+> Optional: You can still manually trigger a fresh cloud build anytime under **Actions → Build & Publish Experiment OS APK → Run workflow**.

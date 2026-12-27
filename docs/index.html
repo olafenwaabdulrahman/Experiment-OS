@@ -194,23 +194,23 @@
       </div>
     </div>
 
-    <a id="download-link" class="btn-primary" href="#" rel="noopener">
-      ⬇ Download Experiment OS APK
+    <a id="download-link" class="btn-primary" href="./Experiment-OS-latest.apk" download="Experiment-OS-latest.apk">
+      ⬇ Download Experiment OS 2.0.0 APK (~34 MB)
     </a>
-    <a id="releases-link" class="btn-secondary" href="#" rel="noopener">
-      View All Releases on GitHub
+    <a id="releases-link" class="btn-secondary" href="https://github.com/olafenwaabdulrahman/Experiment-OS" rel="noopener">
+      View Source &amp; Updates on GitHub
     </a>
 
     <section class="steps">
       <h2>How to install</h2>
       <ol>
-        <li>Tap <strong>Download Experiment OS APK</strong> above on your Android phone or tablet.</li>
+        <li>Tap <strong>Download Experiment OS 2.0.0 APK</strong> above on your Android phone or tablet.</li>
         <li>Open <strong>Experiment-OS-latest.apk</strong> from Notifications or your Files app.</li>
         <li>When asked, turn on <strong>Allow from this source</strong> for your browser or Files app.</li>
         <li>Tap <strong>Install</strong>, then launch <strong>Experiment OS</strong>.</li>
       </ol>
       <p class="note" id="repo-note">
-        Hosted directly from this project's GitHub Releases. Every push automatically compiles a fresh single APK.
+        Direct single-file Android APK download. Works on Android 7.0+ phones and tablets.
       </p>
     </section>
   </main>
@@ -219,20 +219,11 @@
     (function () {
       const host = window.location.hostname;
       const parts = window.location.pathname.split("/").filter(Boolean);
-      const downloadBtn = document.getElementById("download-link");
-      const releasesBtn = document.getElementById("releases-link");
-      const note = document.getElementById("repo-note");
-
+      const repoLink = document.getElementById("releases-link");
       if (host.endsWith(".github.io") && parts.length >= 1) {
         const owner = host.replace(".github.io", "");
         const repo = parts[0];
-        const repoUrl = "https://github.com/" + owner + "/" + repo;
-        downloadBtn.href = repoUrl + "/releases/latest/download/Experiment-OS-latest.apk";
-        releasesBtn.href = repoUrl + "/releases";
-      } else {
-        downloadBtn.href = "../releases/latest/download/Experiment-OS-latest.apk";
-        releasesBtn.href = "../releases";
-        note.textContent = "Enable GitHub Pages (Settings → Pages → main / docs) so this page links directly to your latest APK release.";
+        repoLink.href = "https://github.com/" + owner + "/" + repo;
       }
     })();
   </script>
