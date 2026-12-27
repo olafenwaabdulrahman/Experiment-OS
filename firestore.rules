@@ -1,0 +1,102 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserBackup(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 40 &&
+             data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000 &&
+             data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVaultNoteBackup(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() <= 200 &&
+             data.body is string && data.body.size() <= 100000 &&
+             data.encryptedFlag is bool &&
+             data.pinnedFlag is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Read-only OS updates metadata (admins/backend publish updates via Admin SDK)
+    match /os_updates/{updateId} {
+      allow get: if isValidId(updateId);
+      allow list: if request.query.limit != null && request.query.limit <= 5;
+      allow create, update, delete: if false;
+    }
+
+    // Optional cross-device encrypted backups strictly isolated to owner
+    match /users/{userId}/backups/{backupId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(backupId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(backupId) &&
+                       incoming().keys().hasAll(['userId', 'deviceName', 'appVersion', 'payloadJson', 'itemCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'deviceName', 'appVersion', 'payloadJson', 'itemCount', 'createdAt', 'updatedAt']) &&
+                       isValidUserBackup(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(backupId) &&
+                       isValidUserBackup(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'appVersion', 'payloadJson', 'itemCount', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(backupId);
+    }
+
+    // Optional synced notes strictly isolated to owner
+    match /users/{userId}/notes/{noteId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(noteId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(noteId) &&
+                       incoming().keys().hasAll(['userId', 'title', 'body', 'encryptedFlag', 'pinnedFlag', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'body', 'encryptedFlag', 'pinnedFlag', 'createdAt', 'updatedAt']) &&
+                       isValidVaultNoteBackup(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(noteId) &&
+                       isValidVaultNoteBackup(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'encryptedFlag', 'pinnedFlag', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(noteId);
+    }
+  }
+}

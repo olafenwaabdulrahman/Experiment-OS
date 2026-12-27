@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Experiment OS</string>
+    <string name="os_version_name">Experiment OS 1.6.0</string>
+    <string name="os_build_number">EXP-2026.12.27-ARM64</string>
+    <string name="ria_name">Ria</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="backup_to_cloud">Backup to Cloud</string>
+    <string name="restore_from_cloud">Restore from Cloud</string>
+    <string name="check_updates">Check for Updates</string>
+    <string name="accessibility_service_description">Lets Experiment OS run automatic radio toggles when tapped in the Control Shade, global Back across apps, Quick Settings, Lock Screen, and Home actions without background logging.</string>
+    <string name="vpn_notification_channel">Shield VPN</string>
+    <string name="vpn_notification_title">Experiment OS Shield VPN Active</string>
+    <string name="ime_label">Experiment Keys</string>
+    <string name="ime_subtype_en">English (Offline Privacy)</string>
+    <string name="boot_notification_channel">OS Startup</string>
+    <string name="boot_notification_title">Experiment OS Ready</string>
+</resources>

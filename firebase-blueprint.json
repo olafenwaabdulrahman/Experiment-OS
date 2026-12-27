@@ -1,0 +1,61 @@
+{
+  "entities": {
+    "OsUpdate": {
+      "title": "OsUpdate",
+      "description": "Published Experiment OS release metadata for OTA update notifications.",
+      "type": "object",
+      "properties": {
+        "versionName": { "type": "string", "description": "Semantic version name" },
+        "versionCode": { "type": "integer", "description": "Monotonic integer build number" },
+        "channel": { "type": "string", "enum": ["stable", "beta", "canary"] },
+        "changelog": { "type": "string", "description": "Release notes" },
+        "publishedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["versionName", "versionCode", "channel", "changelog"]
+    },
+    "UserBackup": {
+      "title": "UserBackup",
+      "description": "Optional encrypted user OS backup snapshot stored per Google-authenticated account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "deviceName": { "type": "string", "description": "Source device label" },
+        "appVersion": { "type": "string", "description": "Experiment OS version at backup time" },
+        "payloadJson": { "type": "string", "description": "Encrypted or serialized backup payload (notes, docs, sheets, contacts, settings, vault metadata)" },
+        "itemCount": { "type": "integer", "description": "Total number of items captured" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "deviceName", "appVersion", "payloadJson", "itemCount", "createdAt", "updatedAt"]
+    },
+    "VaultNoteBackup": {
+      "title": "VaultNoteBackup",
+      "description": "Individual encrypted note synced optionally under user backup.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "encryptedFlag": { "type": "boolean" },
+        "pinnedFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "encryptedFlag", "pinnedFlag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/os_updates/{updateId}": {
+      "schema": { "$ref": "#/entities/OsUpdate" },
+      "description": "Read-only Experiment OS release metadata for checking updates."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/UserBackup" },
+      "description": "Optional cross-device backups scoped strictly to the signed-in user."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/VaultNoteBackup" },
+      "description": "Optional per-user backed up notes."
+    }
+  }
+}

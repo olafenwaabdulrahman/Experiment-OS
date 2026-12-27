@@ -1,0 +1,6 @@
+{
+  "name": "Experiment OS",
+  "description": "A privacy-focused Android OS environment and home launcher with home-as-recents navigation, swipe-left app drawer, custom notification shade, ZIP-compressed AES-256 encrypted storage, built-in OS terminal, private WebView browser, seven productivity utilities, hybrid offline/Gemma Ria assistant, and optional Firestore backup and OS updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
