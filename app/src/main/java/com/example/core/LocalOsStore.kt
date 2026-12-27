@@ -131,6 +131,12 @@ class LocalOsStore(
                 put("encryptVaultFiles", s.encryptVaultFiles)
                 put("encryptAudioMemos", s.encryptAudioMemos)
                 put("encryptMediaFiles", s.encryptMediaFiles)
+                put("lockedAppKeys", JSONArray(s.lockedAppKeys))
+                put("customWallpaperPath", s.customWallpaperPath)
+                put("wallpaperDimAlpha", s.wallpaperDimAlpha.toDouble())
+                put("showWidgetRam", s.showWidgetRam)
+                put("showWidgetVpn", s.showWidgetVpn)
+                put("showWidgetQuickActions", s.showWidgetQuickActions)
                 put("updateBannerDismissedCode", s.updateBannerDismissedCode)
                 put("lastSchemaVersion", s.lastSchemaVersion)
                 put("lastBackupAtMs", s.lastBackupAtMs)
@@ -379,8 +385,16 @@ class LocalOsStore(
             encryptVaultFiles = sObj.optBoolean("encryptVaultFiles", true),
             encryptAudioMemos = sObj.optBoolean("encryptAudioMemos", true),
             encryptMediaFiles = sObj.optBoolean("encryptMediaFiles", true),
+            lockedAppKeys = sObj.optJSONArray("lockedAppKeys")?.let { arr ->
+                (0 until arr.length()).map { arr.getString(it) }
+            } ?: emptyList(),
+            customWallpaperPath = sObj.optString("customWallpaperPath", ""),
+            wallpaperDimAlpha = sObj.optDouble("wallpaperDimAlpha", 0.55).toFloat().coerceIn(0.15f, 0.90f),
+            showWidgetRam = sObj.optBoolean("showWidgetRam", true),
+            showWidgetVpn = sObj.optBoolean("showWidgetVpn", true),
+            showWidgetQuickActions = sObj.optBoolean("showWidgetQuickActions", true),
             updateBannerDismissedCode = sObj.optInt("updateBannerDismissedCode", 0),
-            lastSchemaVersion = sObj.optInt("lastSchemaVersion", 4),
+            lastSchemaVersion = sObj.optInt("lastSchemaVersion", 5),
             lastBackupAtMs = sObj.optLong("lastBackupAtMs", 0L),
             installedVersionCode = sObj.optInt("installedVersionCode", UpdateCleanupManager.CURRENT_VERSION_CODE)
         )
@@ -548,7 +562,9 @@ class LocalOsStore(
     }
 
     private fun createInitialBundle(): PersistedOsBundle {
-        val vaultEntries = mutableListOf<VaultEntry>(
+        // Production clean state: zero demo notes, mock notifications, sample photos, or test logs.
+        // Only the three empty structural vault folders are created so users can save right away.
+        val vaultEntries = listOf(
             VaultEntry(
                 id = "folder_photos",
                 name = "Photos",
@@ -572,165 +588,20 @@ class LocalOsStore(
             )
         )
 
-        // Seed a compressed text readme into the real ZIP Vault so compression stats work immediately
-        val readmeBytes = (
-            "Experiment OS Privacy Vault\n" +
-                "All imported photos, videos, documents, and exports are compressed using DEFLATE ZIP\n" +
-                "and optionally wrapped with AES-256-GCM hardware-backed Android Keystore encryption.\n" +
-                "Everything runs locally offline by default. Optional Google backup is available in Settings.\n"
-            ).repeat(6).toByteArray(Charsets.UTF_8)
-        zipVault.storeBytesAsZip("vault_readme.txt", readmeBytes, "document", encrypt = true)
-            .onSuccess { res ->
-                vaultEntries.add(
-                    VaultEntry(
-                        id = "seed_readme",
-                        name = res.displayName,
-                        folder = "/Documents",
-                        category = res.mimeCategory,
-                        archiveFileName = res.archiveFileName,
-                        originalBytes = res.originalBytes,
-                        compressedBytes = res.compressedBytes,
-                        encrypted = res.encrypted
-                    )
-                )
-            }
-
-        // Seed the alpine sample photo compressed into ZIP vault
-        try {
-            val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.img_sample_alpine_1798329879111)
-            if (bmp != null) {
-                val bos = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos)
-                zipVault.storeBytesAsZip("alpine_twilight.jpg", bos.toByteArray(), "photo", encrypt = true)
-                    .onSuccess { res ->
-                        vaultEntries.add(
-                            VaultEntry(
-                                id = "seed_alpine",
-                                name = res.displayName,
-                                folder = "/Photos",
-                                category = res.mimeCategory,
-                                archiveFileName = res.archiveFileName,
-                                originalBytes = res.originalBytes,
-                                compressedBytes = res.compressedBytes,
-                                encrypted = res.encrypted
-                            )
-                        )
-                    }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Skipped seeding alpine photo", e)
-        }
-
-        val now = System.currentTimeMillis()
         return PersistedOsBundle(
             settings = OsSettings(),
-            notes = listOf(
-                OsNote(
-                    id = "note_welcome",
-                    title = "Welcome to Experiment OS",
-                    body = "Swipe down for your custom notification shade and quick privacy toggles.\n\nSwipe left from Home (Recents) to open All Apps.\n\nTap the glowing Ria orb to run offline commands like \"open settings\", \"new note Buy tea\", or ask research questions.",
-                    tags = listOf("guide", "privacy"),
-                    pinned = true,
-                    encrypted = true,
-                    updatedAtMs = now
-                ),
-                OsNote(
-                    id = "note_security",
-                    title = "Offline ZIP Vault Tips",
-                    body = "Every photo, video, or file imported into File Vault is compressed into a .zip archive and encrypted with AES-256-GCM to save storage.\n\nOptional cloud backup is inside Settings -> Backup & Updates.",
-                    tags = listOf("vault"),
-                    pinned = false,
-                    encrypted = true,
-                    updatedAtMs = now - 3600_000L
-                )
-            ),
-            docs = listOf(
-                OsWordDoc(
-                    id = "doc_privacy_charter",
-                    title = "Personal Privacy Charter",
-                    content = "# My Privacy Charter\n\n- Keep core notes and files offline inside the encrypted ZIP vault.\n- Browse with tracker and third-party cookie blocking enabled.\n- Review Privacy Dashboard weekly to monitor blocked domains.\n- Use optional cloud backup only when migrating devices.",
-                    encrypted = true,
-                    updatedAtMs = now
-                )
-            ),
-            sheets = listOf(
-                OsSheet(
-                    id = "sheet_budget",
-                    title = "Monthly Budget",
-                    rows = 8,
-                    cols = 4,
-                    cells = mapOf(
-                        "A1" to "Category", "B1" to "Planned", "C1" to "Actual", "D1" to "Delta",
-                        "A2" to "Groceries", "B2" to "420", "C2" to "385", "D2" to "=B2-C2",
-                        "A3" to "Utilities", "B3" to "160", "C3" to "148", "D3" to "=B3-C3",
-                        "A4" to "Transit", "B4" to "95", "C4" to "90", "D4" to "=B4-C4",
-                        "A5" to "Savings", "B5" to "300", "C5" to "300", "D5" to "=B5-C5",
-                        "A6" to "Total", "B6" to "=SUM(B2:B5)", "C6" to "=SUM(C2:C5)", "D6" to "=SUM(D2:D5)"
-                    ),
-                    encrypted = true,
-                    updatedAtMs = now
-                )
-            ),
+            notes = emptyList(),
+            docs = emptyList(),
+            sheets = emptyList(),
             vaultEntries = vaultEntries,
-            contacts = listOf(
-                QuickContact(
-                    id = "contact_mum",
-                    label = "Mum",
-                    phone = "",
-                    favorite = true
-                )
-            ),
-            notifications = listOf(
-                OsNotification(
-                    id = "notif_shield",
-                    title = "Privacy Shield Active",
-                    message = "Hardened protection preset is on with AES-256-GCM Keystore encryption.",
-                    category = "PRIVACY",
-                    timestampMs = now - 120_000L
-                ),
-                OsNotification(
-                    id = "notif_zip",
-                    title = "ZIP Vault Ready",
-                    message = "Files imported into File Vault are automatically compressed to save storage.",
-                    category = "SYSTEM",
-                    timestampMs = now - 600_000L
-                )
-            ),
-            privacyEvents = listOf(
-                PrivacyEvent(
-                    id = "ev_keystore",
-                    type = "ENCRYPTED_WRITE",
-                    detail = "Android Keystore AES-256-GCM vault initialized offline.",
-                    timestampMs = now - 180_000L
-                ),
-                PrivacyEvent(
-                    id = "ev_zip_init",
-                    type = "ZIP_COMPRESSED",
-                    detail = "Starter vault assets compressed into local .zip archives.",
-                    timestampMs = now - 150_000L
-                )
-            ),
-            calcHistory = listOf(
-                CalculatorEntry("256 * 8", "2048", now - 900_000L)
-            ),
-            bookmarks = listOf(
-                "DuckDuckGo" to "https://duckduckgo.com",
-                "Wikipedia" to "https://en.m.wikipedia.org",
-                "EFF Privacy" to "https://www.eff.org",
-                "Brave Search" to "https://search.brave.com"
-            ),
-            appGroups = listOf(
-                AppGroup(
-                    id = "group_media",
-                    name = "Media Studio",
-                    builtInAppIds = listOf(OsAppId.CAMERA.name, OsAppId.GALLERY.name, OsAppId.PHOTO_EDITOR.name, OsAppId.RECORDER.name)
-                ),
-                AppGroup(
-                    id = "group_office",
-                    name = "Office",
-                    builtInAppIds = listOf(OsAppId.NOTES.name, OsAppId.WORD_EDITOR.name, OsAppId.SPREADSHEET.name, OsAppId.CALCULATOR.name)
-                )
-            )
+            contacts = emptyList(),
+            notifications = emptyList(),
+            privacyEvents = emptyList(),
+            calcHistory = emptyList(),
+            bookmarks = emptyList(),
+            appGroups = emptyList(),
+            pinnedExternalApps = emptyList(),
+            installedWebApps = emptyList()
         )
     }
 }

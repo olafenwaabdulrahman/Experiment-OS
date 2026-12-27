@@ -83,7 +83,14 @@ data class ExperimentOsUiState(
     val installedWebApps: List<InstalledWebApp> = emptyList(),
     val activeWebApp: InstalledWebApp? = null,
     val pendingOverlayPromptApp: InstalledAppInfo? = null,
-    val lastResetReport: ResetReport? = null
+    val lastResetReport: ResetReport? = null,
+    val globalSearchOpen: Boolean = false,
+    val pendingPinTarget: PendingPinTarget? = null,
+    val backupBusy: Boolean = false,
+    val backupStatusMessage: String? = null,
+    val analysisReport: SystemAnalysisReport? = null,
+    val analyzerBusy: Boolean = false,
+    val lastCrashRecord: RedactedCrashRecord? = null
 ) {
     val unreadNotificationCount: Int get() = notifications.count { !it.read }
     val recentsRamUsedMb: Int get() = recents.sumOf { it.estimatedRamMb }
@@ -155,26 +162,19 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
             appGroups = loaded.appGroups,
             pinnedExternalApps = loaded.pinnedExternalApps,
             installedWebApps = loaded.installedWebApps,
-            recents = listOf(
-                RecentTask(OsAppId.NOTES, "${loaded.notes.size} encrypted notes"),
-                RecentTask(OsAppId.FILES, "${loaded.vaultEntries.count { !it.isFolder }} ZIP items"),
-                RecentTask(OsAppId.CAMERA, "Private CameraX"),
-                RecentTask(OsAppId.BROWSER, "Shield Web ready"),
-                RecentTask(OsAppId.SETTINGS, "Privacy dashboard")
-            ).take(maxSlots),
+            recents = emptyList(),
             isLocked = startLocked,
             riaMessages = listOf(
                 RiaMessage(
                     id = "ria_welcome",
                     fromUser = false,
-                    text = "Hi, I'm Ria. I execute commands offline in real time — try \"open camera\", \"open gallery\", \"open recorder\", \"enable vpn\", \"toggle wifi\", \"call mum\", or ask any research question.",
+                    text = "Hi, I'm Ria. Run commands offline anytime — try \"open terminal\", \"open camera\", \"open notes\", \"enable vpn\", or ask a question.",
                     modeLabel = "Offline"
                 )
             ),
             terminalLines = listOf(
-                TerminalLine("t0", "Experiment OS Built-in Terminal v1.7 (${telemetry.arch})"),
-                TerminalLine("t1", "Type 'help' for workspace, ZIP vault, RAM, and Termux commands."),
-                TerminalLine("t2", if (telemetry.termuxInstalled) "Termux detected: tap 'Open Termux' or run 'termux-info'." else "Local sandbox ready. Termux optional for full GNU/apt packages.")
+                TerminalLine("t0", "${UpdateCleanupManager.CURRENT_VERSION_NAME} Shell (${telemetry.arch})"),
+                TerminalLine("t1", "Type 'help' for vault, storage, memory, and privacy commands.")
             ),
             telemetry = telemetry,
             signedInEmail = try { Firebase.auth.currentUser?.email } catch (_: Exception) { null },
@@ -188,7 +188,8 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
             gemmaKeyConfigured = gemmaRepository.isApiKeyConfigured(),
             imeEnabled = ExperimentOsImeService.isImeEnabled(appContext),
             imeSelected = ExperimentOsImeService.isImeSelected(appContext),
-            deviceCapabilities = DeviceCapabilities.probe(appContext)
+            deviceCapabilities = DeviceCapabilities.probe(appContext),
+            lastCrashRecord = OsCrashGuard.readLastRecord(appContext)
         )
 
         syncSystemServicePrefs(loaded.settings)
@@ -511,7 +512,19 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun openApp(appId: OsAppId) {
+    fun openApp(appId: OsAppId, bypassPinGate: Boolean = false) {
+        val lockKey = "app:${appId.name}"
+        if (!bypassPinGate && isAppPinLocked(lockKey)) {
+            _state.update {
+                it.copy(
+                    pendingPinTarget = PendingPinTarget.Utility(appId),
+                    globalSearchOpen = false,
+                    shadeOpen = false,
+                    riaOpen = false
+                )
+            }
+            return
+        }
         val summary = buildRecentSummary(appId)
         var evictedNames: List<String> = emptyList()
         var rejectedDueToRam = false
@@ -562,7 +575,23 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
         _state.update { it.copy(pendingOverlayPromptApp = null) }
     }
 
-    fun openExternalApp(appInfo: InstalledAppInfo, skipOverlayPrompt: Boolean = false) {
+    fun openExternalApp(
+        appInfo: InstalledAppInfo,
+        skipOverlayPrompt: Boolean = false,
+        bypassPinGate: Boolean = false
+    ) {
+        val lockKey = "ext:${appInfo.packageName}"
+        if (!bypassPinGate && isAppPinLocked(lockKey)) {
+            _state.update {
+                it.copy(
+                    pendingPinTarget = PendingPinTarget.ExternalApp(appInfo),
+                    globalSearchOpen = false,
+                    shadeOpen = false,
+                    riaOpen = false
+                )
+            }
+            return
+        }
         val settings = _state.value.settings
         val showBar = settings.floatingBackBarEnabled
         val hasOverlayPath = ExperimentOsBackBarService.canDrawOverlays(appContext) ||
@@ -617,7 +646,19 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun openWebApp(webApp: InstalledWebApp) {
+    fun openWebApp(webApp: InstalledWebApp, bypassPinGate: Boolean = false) {
+        val lockKey = "web:${webApp.id}"
+        if (!bypassPinGate && isAppPinLocked(lockKey)) {
+            _state.update {
+                it.copy(
+                    pendingPinTarget = PendingPinTarget.WebApp(webApp),
+                    globalSearchOpen = false,
+                    shadeOpen = false,
+                    riaOpen = false
+                )
+            }
+            return
+        }
         var evictedNames: List<String> = emptyList()
         _state.update { st ->
             val candidate = RecentTask(
@@ -1593,9 +1634,9 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                 ) to false
             "meminfo" -> "RAM Heap Used: ${t.usedRamMb} MB / ${t.maxRamMb} MB\nBattery: ${t.batteryPercent}%${if (t.isCharging) " (Charging)" else ""}" to false
             "df" -> String.format(Locale.US, "Internal Storage: %.2f GB free / %.2f GB total\nVault Folder: %d KB", t.freeStorageGb, t.totalStorageGb, zipVault.totalArchiveBytes() / 1024) to false
-            "uname" -> "ExperimentOS 1.7.0 ${t.arch} ${t.androidVersion} (${t.deviceModel})" to false
+            "uname" -> "${UpdateCleanupManager.CURRENT_VERSION_NAME} ${t.arch} ${t.androidVersion} (${t.deviceModel})" to false
             "date" -> SimpleDateFormat("EEE MMM dd HH:mm:ss z yyyy", Locale.US).format(Date()) to false
-            "whoami" -> "experiment_os_sandbox (su binary ${if (t.suBinaryDetected) "detected" else "not detected"})" to false
+            "whoami" -> "experiment_os_user (sandbox)" to false
             "privacy" -> (
                 "Privacy Score: ${st.privacyScore}/100 (${st.settings.privacyPreset.label})\n" +
                     "AES-256-GCM:   ${if (st.settings.encryptionEnabled) "ON" else "OFF"}\n" +
@@ -1607,17 +1648,11 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
             "apps" -> OsAppId.entries.joinToString("\n") { "${it.name.lowercase(Locale.US).padEnd(14)} ${it.title} — ${it.subtitle}" } to false
             "termux-info" -> (
                 "Termux Installed: ${if (t.termuxInstalled) "YES (tap Open Termux below)" else "NO"}\n" +
-                    "Root su Binary:   ${if (t.suBinaryDetected) "FOUND" else "NOT FOUND"}\n" +
                     "Default Launcher: ${if (t.isDefaultHomeLauncher) "YES" else "NO"}\n" +
                     "Architecture:     ${t.arch}"
                 ) to false
             "echo" -> arg to false
-            "su" -> (
-                "Silent root execution is disabled inside Experiment OS for safety.\n" +
-                    "On a rooted ARM64 tablet with Termux, tap 'Open Termux' and run:\n" +
-                    "  su -c 'id && uname -a'\n" +
-                    "  cmd package set-home-activity ${appContext.packageName}/com.example.MainActivity"
-                ) to true
+            "su" -> "Elevated root execution is disabled inside Experiment OS for device safety." to true
             else -> "Unknown command '$op'. Type 'help' for available Experiment OS commands." to true
         }
 
@@ -1800,11 +1835,7 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
                     appGroups = fresh.appGroups,
                     pinnedExternalApps = fresh.pinnedExternalApps,
                     installedWebApps = fresh.installedWebApps,
-                    recents = listOf(
-                        RecentTask(OsAppId.NOTES, "${fresh.notes.size} encrypted notes"),
-                        RecentTask(OsAppId.FILES, "${fresh.vaultEntries.count { !it.isFolder }} ZIP items"),
-                        RecentTask(OsAppId.SETTINGS, "Factory reset complete")
-                    ).take(maxSlots),
+                    recents = emptyList(),
                     telemetry = telemetry,
                     keyFingerprint = crypto.keyFingerprint(),
                     hardwareKeyReady = crypto.isHardwareKeyReady(),
@@ -1838,5 +1869,202 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
             return
         }
         OsResetHelper.openUninstallOs(appContext)
+    }
+
+    // Global Search
+    fun setGlobalSearchOpen(open: Boolean) {
+        _state.update { it.copy(globalSearchOpen = open) }
+    }
+
+    // Per-App Privacy Lock (PIN)
+    fun isAppPinLocked(lockKey: String): Boolean {
+        val s = _state.value.settings
+        return s.lockEnabled && s.lockPinHashHex.isNotBlank() && lockKey in s.lockedAppKeys
+    }
+
+    fun toggleAppPinLock(lockKey: String, displayName: String) {
+        val s = _state.value.settings
+        if (!s.lockEnabled || s.lockPinHashHex.isBlank()) {
+            showToast("Set an offline PIN in Settings → Security first")
+            return
+        }
+        val already = lockKey in s.lockedAppKeys
+        updateSettings { prev ->
+            prev.copy(
+                lockedAppKeys = if (already) prev.lockedAppKeys - lockKey else (prev.lockedAppKeys + lockKey).distinct()
+            )
+        }
+        logPrivacyEvent("APP_LOCK", "${if (already) "Unlocked" else "Locked"} $displayName with PIN")
+        showToast(if (already) "$displayName unlocked" else "$displayName locked with PIN")
+    }
+
+    fun dismissPerAppPinPrompt() {
+        _state.update { it.copy(pendingPinTarget = null) }
+    }
+
+    fun verifyPerAppPin(pin: String): Boolean {
+        val target = _state.value.pendingPinTarget ?: return false
+        val ok = tryUnlock(pin)
+        if (ok) {
+            _state.update { it.copy(pendingPinTarget = null) }
+            when (target) {
+                is PendingPinTarget.Utility -> openApp(target.appId, bypassPinGate = true)
+                is PendingPinTarget.WebApp -> openWebApp(target.webApp, bypassPinGate = true)
+                is PendingPinTarget.ExternalApp -> openExternalApp(target.appInfo, bypassPinGate = true)
+            }
+        }
+        return ok
+    }
+
+    // Encrypted Portable .eosbak.zip Backup Export / Import
+    fun exportEncryptedBackupZip(destUri: Uri, passphrase: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(backupBusy = true, backupStatusMessage = "Encrypting portable backup ZIP...") }
+            val st = _state.value
+            val bundle = PersistedOsBundle(
+                settings = st.settings,
+                notes = st.notes,
+                docs = st.docs,
+                sheets = st.sheets,
+                vaultEntries = st.vaultEntries,
+                contacts = st.contacts,
+                notifications = emptyList(),
+                privacyEvents = emptyList(),
+                calcHistory = st.calcHistory,
+                bookmarks = st.bookmarks,
+                appGroups = st.appGroups,
+                pinnedExternalApps = st.pinnedExternalApps,
+                installedWebApps = st.installedWebApps
+            )
+            val itemCount = st.notes.size + st.docs.size + st.sheets.size + st.contacts.size + st.vaultEntries.count { !it.isFolder }
+            val result = withContext(Dispatchers.IO) {
+                val json = store.encodeBackupJson(bundle)
+                BackupZipManager.exportEncryptedZip(appContext, destUri, json, passphrase, itemCount)
+            }
+            result.onSuccess { exp ->
+                val kb = (exp.bytesWritten / 1024L).coerceAtLeast(1L)
+                _state.update {
+                    it.copy(
+                        backupBusy = false,
+                        backupStatusMessage = "Exported ${exp.itemCount} items (${kb} KB) encrypted with AES-256-GCM."
+                    )
+                }
+                logPrivacyEvent("BACKUP_EXPORTED", "Exported encrypted ZIP backup (${exp.itemCount} items)")
+                showToast("Encrypted backup exported")
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        backupBusy = false,
+                        backupStatusMessage = err.localizedMessage ?: "Export failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun importEncryptedBackupZip(sourceUri: Uri, passphrase: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(backupBusy = true, backupStatusMessage = "Decrypting backup archive...") }
+            val result = withContext(Dispatchers.IO) {
+                BackupZipManager.importEncryptedZip(appContext, sourceUri, passphrase).mapCatching { json ->
+                    store.decodeBackupJson(json) ?: error("Backup contents could not be parsed.")
+                }
+            }
+            result.onSuccess { decoded ->
+                _state.update { st ->
+                    st.copy(
+                        settings = decoded.settings.copy(
+                            lockEnabled = st.settings.lockEnabled,
+                            lockSaltHex = st.settings.lockSaltHex,
+                            lockPinHashHex = st.settings.lockPinHashHex
+                        ),
+                        notes = decoded.notes,
+                        docs = decoded.docs,
+                        sheets = decoded.sheets,
+                        contacts = decoded.contacts,
+                        bookmarks = decoded.bookmarks,
+                        calcHistory = decoded.calcHistory,
+                        appGroups = decoded.appGroups,
+                        pinnedExternalApps = decoded.pinnedExternalApps,
+                        backupBusy = false,
+                        backupStatusMessage = "Imported ${decoded.notes.size} notes, ${decoded.docs.size} docs, ${decoded.sheets.size} sheets, and settings."
+                    )
+                }
+                persist()
+                logPrivacyEvent("BACKUP_IMPORTED", "Imported encrypted ZIP backup archive")
+                showToast("Backup restored successfully")
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        backupBusy = false,
+                        backupStatusMessage = err.localizedMessage ?: "Import failed."
+                    )
+                }
+            }
+        }
+    }
+
+    // Storage & Battery Usage Analyzer
+    fun runSystemAnalysis() {
+        viewModelScope.launch {
+            _state.update { it.copy(analyzerBusy = true) }
+            val report = withContext(Dispatchers.IO) {
+                SystemAnalyzerHelper.scan(appContext, _state.value.vaultEntries)
+            }
+            _state.update { it.copy(analysisReport = report, analyzerBusy = false) }
+        }
+    }
+
+    fun clearAppCacheNow() {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                SystemAnalyzerHelper.clearAppCache(appContext)
+            }
+            val kb = (bytes / 1024L).coerceAtLeast(0L)
+            showToast(if (kb > 0L) "Cleared ${kb} KB of cache" else "Cache is already clean")
+            runSystemAnalysis()
+        }
+    }
+
+    // Custom Home Wallpaper Picker
+    fun setCustomWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                WallpaperManagerHelper.saveFromUri(appContext, uri)
+            }
+            res.onSuccess { path ->
+                updateSettings { it.copy(customWallpaperPath = path) }
+                showToast("Custom home wallpaper applied")
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "Could not apply wallpaper")
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        viewModelScope.launch(Dispatchers.IO) {
+            WallpaperManagerHelper.clear(appContext)
+        }
+        updateSettings { it.copy(customWallpaperPath = "") }
+        showToast("Restored default wallpaper")
+    }
+
+    fun clearLastCrashRecord() {
+        OsCrashGuard.clearRecord(appContext)
+        _state.update { it.copy(lastCrashRecord = null) }
+        showToast("Diagnostic log cleared")
+    }
+}
+
+sealed interface PendingPinTarget {
+    val label: String
+    data class Utility(val appId: OsAppId) : PendingPinTarget {
+        override val label: String get() = appId.title
+    }
+    data class WebApp(val webApp: InstalledWebApp) : PendingPinTarget {
+        override val label: String get() = webApp.name
+    }
+    data class ExternalApp(val appInfo: InstalledAppInfo) : PendingPinTarget {
+        override val label: String get() = appInfo.label
     }
 }

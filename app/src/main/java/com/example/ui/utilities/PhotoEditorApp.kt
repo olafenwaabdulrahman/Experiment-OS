@@ -34,7 +34,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.core.OsAppId
 import com.example.ui.components.OsAppHeader
 import com.example.ui.theme.PrivacyEmerald
@@ -54,11 +53,7 @@ private enum class PhotoPreset(val label: String, val brightness: Float, val con
 @Composable
 fun PhotoEditorApp(viewModel: ExperimentOsViewModel) {
     val context = LocalContext.current
-    var sourceBitmap by remember {
-        mutableStateOf(
-            BitmapFactory.decodeResource(context.resources, R.drawable.img_sample_alpine_1798329879111)
-        )
-    }
+    var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
@@ -128,7 +123,8 @@ fun PhotoEditorApp(viewModel: ExperimentOsViewModel) {
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 contentAlignment = Alignment.Center
             ) {
-                sourceBitmap?.let { bmp ->
+                val bmp = sourceBitmap
+                if (bmp != null) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "Photo preview",
@@ -138,6 +134,39 @@ fun PhotoEditorApp(viewModel: ExperimentOsViewModel) {
                             .fillMaxSize()
                             .graphicsLayer { rotationZ = rotationDeg }
                     )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "No photo loaded yet",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Pick an image from your device to edit offline and export to your encrypted vault.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            modifier = Modifier.testTag("photo_empty_pick_button")
+                        ) {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Choose Photo")
+                        }
+                    }
                 }
             }
 
@@ -186,6 +215,7 @@ fun PhotoEditorApp(viewModel: ExperimentOsViewModel) {
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                     viewModel.saveBitmapToZipVault(edited, "edited_$stamp.jpg")
                 },
+                enabled = sourceBitmap != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)

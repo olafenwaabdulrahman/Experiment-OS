@@ -1,21 +1,39 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Experiment OS 2.0 Production R8 / ProGuard Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for safe local crash diagnostics without exposing original source paths
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Kotlin Coroutines & Serialization / Reflection
+-keepclassmembers class kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Moshi / JSON models
+-keepattributes Signature,RuntimeVisibleAnnotations,AnnotationDefault
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+}
+-keep class com.example.core.** { *; }
+
+# Firebase & Google Auth / App Check
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.android.gms.**
+-keep class androidx.credentials.** { *; }
+-dontwarn androidx.credentials.**
+
+# Android WebView / AssetLoader sandboxed web apps
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class androidx.webkit.** { *; }
+-dontwarn androidx.webkit.**
+
+# Keep OS Services, BroadcastReceivers, and Entry Activity
+-keep public class com.example.MainActivity
+-keep public class com.example.core.ExperimentOsVpnService
+-keep public class com.example.core.ExperimentOsAccessibilityService
+-keep public class com.example.core.ExperimentOsBackBarService
+-keep public class com.example.core.ExperimentOsImeService
+-keep public class com.example.core.ExperimentOsBootReceiver

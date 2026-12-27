@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Experiment OS</string>
-    <string name="os_version_name">Experiment OS 1.6.0</string>
-    <string name="os_build_number">EXP-2026.12.27-ARM64</string>
+    <string name="os_version_name">Experiment OS 2.0.0</string>
+    <string name="os_build_number">2.0.0-PROD</string>
     <string name="ria_name">Ria</string>
     <string name="sign_in_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>

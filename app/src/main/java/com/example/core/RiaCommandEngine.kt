@@ -42,8 +42,8 @@ object RiaCommandEngine {
             return RiaCommandResult.InstantReply(
                 "Offline commands I run instantly:\n" +
                     "• open settings / calculator / notes / files / sheets / docs / photo / browser / terminal\n" +
-                    "• call mum (or any saved contact)\n" +
-                    "• text mum <message>\n" +
+                    "• call <contact name>\n" +
+                    "• text <contact name> <message>\n" +
                     "• new note <your text>\n" +
                     "• browse <url>\n" +
                     "• enable vpn / disable vpn\n" +

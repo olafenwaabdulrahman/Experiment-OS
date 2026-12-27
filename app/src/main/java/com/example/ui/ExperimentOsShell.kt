@@ -97,8 +97,10 @@ fun ExperimentOsShell(viewModel: ExperimentOsViewModel) {
     }
 
     // Intercept system back button so OS chrome never accidentally dumps user out
-    BackHandler(enabled = st.riaOpen || st.shadeOpen || st.activeApp != null || st.activeWebApp != null || pagerState.currentPage != 0) {
+    BackHandler(enabled = st.pendingPinTarget != null || st.globalSearchOpen || st.riaOpen || st.shadeOpen || st.activeApp != null || st.activeWebApp != null || pagerState.currentPage != 0) {
         when {
+            st.pendingPinTarget != null -> viewModel.dismissPerAppPinPrompt()
+            st.globalSearchOpen -> viewModel.setGlobalSearchOpen(false)
             st.riaOpen -> viewModel.setRiaOpen(false)
             st.shadeOpen -> viewModel.setShadeOpen(false)
             st.activeWebApp != null -> viewModel.goHomeRecents()
@@ -112,8 +114,28 @@ fun ExperimentOsShell(viewModel: ExperimentOsViewModel) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Wallpaper backdrop
-        if (st.settings.darkTheme) {
+        // Wallpaper backdrop (supports user-picked gallery image with adjustable dim alpha)
+        val customWallPath = st.settings.customWallpaperPath
+        val customWallFile = remember(customWallPath) {
+            customWallPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
+        }
+        if (customWallFile != null) {
+            AsyncImage(
+                model = customWallFile,
+                contentDescription = "Custom Experiment OS Wallpaper",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        MaterialTheme.colorScheme.background.copy(
+                            alpha = st.settings.wallpaperDimAlpha.coerceIn(0.15f, 0.90f)
+                        )
+                    )
+            )
+        } else if (st.settings.darkTheme) {
             val previewPainter = if (LocalInspectionMode.current) {
                 painterResource(R.drawable.img_os_wallpaper_dark_1798329878278)
             } else null
@@ -212,7 +234,7 @@ fun ExperimentOsShell(viewModel: ExperimentOsViewModel) {
                                         state = st,
                                         timeText = currentTime,
                                         dateText = currentDate,
-                                        onOpenApp = viewModel::openApp,
+                                        onOpenApp = { viewModel.openApp(it) },
                                         onOpenRecentTask = viewModel::openRecentTask,
                                         onCloseRecent = viewModel::closeRecent,
                                         onTogglePinRecent = viewModel::togglePinRecent,
@@ -220,7 +242,12 @@ fun ExperimentOsShell(viewModel: ExperimentOsViewModel) {
                                         onDismissUpdateBanner = viewModel::dismissUpdateBanner,
                                         onSwipeToAllApps = { scope.launch { pagerState.animateScrollToPage(1) } },
                                         onOpenShade = { viewModel.setShadeOpen(true) },
-                                        onOpenRia = { viewModel.setRiaOpen(true) }
+                                        onOpenRia = { viewModel.setRiaOpen(true) },
+                                        onOpenGlobalSearch = { viewModel.setGlobalSearchOpen(true) },
+                                        onToggleVpn = {
+                                            if (st.vpnState.running) viewModel.stopShieldVpn()
+                                            else viewModel.requestStartShieldVpn()
+                                        }
                                     )
                                 } else {
                                     AllAppsDrawerScreen(
@@ -326,6 +353,70 @@ fun ExperimentOsShell(viewModel: ExperimentOsViewModel) {
                 onDismiss = { viewModel.setRiaOpen(false) },
                 onSend = viewModel::sendRiaMessage,
                 onClearChat = viewModel::clearRiaChat
+            )
+        }
+
+        // Global Search Overlay (Apps, Utilities, Notes, Docs, Sheets, Vault)
+        AnimatedVisibility(
+            visible = st.globalSearchOpen,
+            enter = fadeIn() + slideInVertically { -it / 4 },
+            exit = fadeOut() + slideOutVertically { -it / 4 }
+        ) {
+            GlobalSearchOverlay(
+                state = st,
+                onDismiss = { viewModel.setGlobalSearchOpen(false) },
+                onOpenUtility = { viewModel.openApp(it) },
+                onOpenDeviceApp = { viewModel.openExternalApp(it) },
+                onOpenWebApp = { viewModel.openWebApp(it) }
+            )
+        }
+
+        // Per-App Privacy Lock PIN Gate Dialog
+        st.pendingPinTarget?.let { target ->
+            var pinAttempt by remember(target) { mutableStateOf("") }
+            var pinError by remember(target) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = viewModel::dismissPerAppPinPrompt,
+                icon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = PrivacyEmerald) },
+                title = { Text("Unlock ${target.label}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Enter your offline Experiment OS PIN to open ${target.label}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = pinAttempt,
+                            onValueChange = {
+                                pinAttempt = it.filter { ch -> ch.isDigit() }.take(8)
+                                pinError = false
+                            },
+                            label = { Text("PIN") },
+                            isError = pinError,
+                            supportingText = if (pinError) {{ Text("Incorrect PIN — try again") }} else null,
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("per_app_pin_input")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (!viewModel.verifyPerAppPin(pinAttempt)) {
+                                pinError = true
+                                pinAttempt = ""
+                            }
+                        },
+                        modifier = Modifier.testTag("per_app_pin_unlock_button")
+                    ) { Text("Unlock") }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissPerAppPinPrompt) { Text("Cancel") }
+                }
             )
         }
 
@@ -558,7 +649,9 @@ private fun HomeRecentsScreen(
     onDismissUpdateBanner: () -> Unit,
     onSwipeToAllApps: () -> Unit,
     onOpenShade: () -> Unit,
-    onOpenRia: () -> Unit
+    onOpenRia: () -> Unit,
+    onOpenGlobalSearch: () -> Unit,
+    onToggleVpn: () -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val recentsColumns = when {
@@ -693,14 +786,118 @@ private fun HomeRecentsScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.Notifications,
-                        contentDescription = "Notification shade",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable(onClick = onOpenShade)
-                    )
+                    IconButton(
+                        onClick = onOpenGlobalSearch,
+                        modifier = Modifier.testTag("home_global_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Global Search",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenShade,
+                        modifier = Modifier.testTag("home_shade_icon_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Notifications,
+                            contentDescription = "Notification shade",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Live System Widgets Strip (toggleable in Settings -> Theme)
+            if (state.settings.showWidgetVpn || state.settings.showWidgetQuickActions) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.settings.showWidgetVpn) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (state.vpnState.running) PrivacyEmerald.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.vpnState.running) PrivacyEmerald.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(onClick = onToggleVpn)
+                                .testTag("widget_vpn_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.VpnKey,
+                                    contentDescription = "Shield VPN widget",
+                                    tint = if (state.vpnState.running) PrivacyEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (state.vpnState.running) "VPN Active" else "VPN Off",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (state.vpnState.running) PrivacyEmerald else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "${state.vpnState.trackersBlocked} DNS blocked",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (state.settings.showWidgetQuickActions) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable { onOpenApp(OsAppId.TERMINAL) }
+                                .testTag("widget_terminal_shortcut")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Terminal,
+                                    contentDescription = "Open Terminal",
+                                    tint = PrivacyEmerald,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Terminal", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        "${state.notes.size} notes • ${state.vaultEntries.count { !it.isFolder }} vault",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -800,36 +997,75 @@ private fun HomeRecentsScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .clip(MaterialTheme.shapes.large)
-                        .clickable(onClick = onSwipeToAllApps),
+                        .weight(1f),
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                     shape = MaterialTheme.shapes.large
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            Icons.Rounded.GridView,
+                            Icons.Rounded.RocketLaunch,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = PrivacyEmerald,
                             modifier = Modifier.size(30.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "No active apps in Recents",
+                            "Ready for your first workspace",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Swipe left or tap here to launch utilities",
+                            "No recent apps yet. Start with a quick action below or swipe left for All Apps.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalButton(
+                                onClick = { onOpenApp(OsAppId.TERMINAL) },
+                                modifier = Modifier.testTag("first_run_terminal_hint")
+                            ) {
+                                Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Terminal")
+                            }
+                            FilledTonalButton(
+                                onClick = { onOpenApp(OsAppId.NOTES) },
+                                modifier = Modifier.testTag("first_run_notes_hint")
+                            ) {
+                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Notes")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(onClick = onSwipeToAllApps) {
+                                Icon(Icons.Rounded.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("All Apps")
+                            }
+                            OutlinedButton(onClick = onToggleVpn) {
+                                Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (state.vpnState.running) "VPN On" else "Enable VPN")
+                            }
+                        }
                     }
                 }
             } else {
@@ -870,43 +1106,45 @@ private fun HomeRecentsScreen(
             ramFraction >= 0.70f -> AlertAmber
             else -> PrivacyEmerald
         }
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 10.dp)
-                .testTag("recents_ram_bar"),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.80f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-            shape = MaterialTheme.shapes.medium
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Live RAM • $ramUsed / $ramBudget MB",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${(ramFraction * 100).toInt()}% • Long-press icon",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ramTint
+        if (state.settings.showWidgetRam) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 10.dp)
+                    .testTag("recents_ram_bar"),
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.80f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Live RAM • $ramUsed / $ramBudget MB",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${(ramFraction * 100).toInt()}% • Long-press icon",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ramTint
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { ramFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = ramTint,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { ramFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = ramTint,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                )
             }
         }
 
@@ -2278,7 +2516,7 @@ private fun RiaAssistantOverlay(
         "open settings",
         "enable vpn",
         "toggle wifi",
-        "call mum",
+        "open terminal",
         "status",
         "new note Check backups",
         "privacy lockdown"

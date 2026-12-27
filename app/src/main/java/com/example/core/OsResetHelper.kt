@@ -102,18 +102,22 @@ object OsResetHelper {
         }
 
         var deleted = 0
-        // Clear state JSON & temp files
+        // Clear state JSON, custom wallpaper, crash log & temp files
         listOf(
             File(context.filesDir, "experiment_os_state.json"),
-            File(context.filesDir, "experiment_os_state.json.tmp")
+            File(context.filesDir, "experiment_os_state.json.tmp"),
+            File(context.filesDir, "custom_wallpaper.jpg"),
+            File(context.filesDir, "last_crash_summary.txt")
         ).forEach { f ->
             if (f.exists() && f.delete()) deleted++
         }
 
-        // Wipe vault directory (ZIPs, photos, audio memos, documents)
-        val vaultDir = File(context.filesDir, "vault")
-        if (vaultDir.exists()) {
-            deleted += deleteRecursivelyCount(vaultDir)
+        // Wipe actual ZIP vault directory (zip_vault/) AND legacy vault/ if present
+        listOf("zip_vault", "vault").forEach { dirName ->
+            val vaultDir = File(context.filesDir, dirName)
+            if (vaultDir.exists()) {
+                deleted += deleteRecursivelyCount(vaultDir)
+            }
         }
 
         // Wipe installed sandboxed web apps
@@ -132,6 +136,7 @@ object OsResetHelper {
         // Clear all standard SharedPreferences used by Experiment OS
         listOf(
             "experiment_os_ime_prefs",
+            "experiment_os_crash_prefs",
             ExperimentOsBootReceiver.PREFS_NAME
         ).forEach { prefName ->
             try {

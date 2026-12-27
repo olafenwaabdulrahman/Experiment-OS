@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.ExperimentOsBackBarService
+import com.example.core.OsCrashGuard
 import com.example.core.configureAppCheck
 import com.example.ui.ExperimentOsShell
 import com.example.ui.theme.ExperimentOsTheme
@@ -36,6 +37,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Production local crash guard (zero telemetry upload)
+        OsCrashGuard.install(this)
 
         // Step 1: Configure Firebase App Check with launch intent before UI or ViewModels
         configureAppCheck(this, intent)

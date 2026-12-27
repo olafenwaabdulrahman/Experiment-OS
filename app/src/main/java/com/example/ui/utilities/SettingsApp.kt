@@ -48,6 +48,7 @@ private enum class SettingsTab(val label: String) {
     PRIVACY("Privacy"),
     THEME("Theme"),
     SECURITY("Security"),
+    STORAGE("Storage & Battery"),
     SYSTEM("Launcher & Root"),
     IMPORT("Import"),
     CLOUD("Updates & Backup")
@@ -133,6 +134,7 @@ fun SettingsApp(viewModel: ExperimentOsViewModel) {
             SettingsTab.PRIVACY -> PrivacyDashboardScreen(st, viewModel)
             SettingsTab.THEME -> ThemeStudioTab(st, viewModel)
             SettingsTab.SECURITY -> SecurityContactsTab(st, viewModel)
+            SettingsTab.STORAGE -> StorageBatteryAnalyzerTab(st, viewModel)
             SettingsTab.SYSTEM -> SystemLauncherRootTab(st, viewModel)
             SettingsTab.IMPORT -> ImportCenterTab(st, viewModel)
             SettingsTab.CLOUD -> CloudUpdatesBackupTab(st, viewModel)
@@ -142,6 +144,12 @@ fun SettingsApp(viewModel: ExperimentOsViewModel) {
 
 @Composable
 private fun ThemeStudioTab(st: ExperimentOsUiState, viewModel: ExperimentOsViewModel) {
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.setCustomWallpaper(uri)
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -154,6 +162,76 @@ private fun ThemeStudioTab(st: ExperimentOsUiState, viewModel: ExperimentOsViewM
                     subtitle = "Obsidian atmospheric wallpaper & low-glare surfaces",
                     checked = st.settings.darkTheme,
                     onCheckedChange = { viewModel.updateSettings { s -> s.copy(darkTheme = it) } }
+                )
+            }
+        }
+        item {
+            SettingsCard("Custom Home Wallpaper") {
+                val hasCustom = st.settings.customWallpaperPath.isNotBlank()
+                Text(
+                    if (hasCustom) "Using your selected gallery photo as the Home Screen wallpaper."
+                    else "Pick any photo from your gallery using Android's zero-permission Photo Picker.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            wallpaperPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pick_custom_wallpaper_button")
+                    ) {
+                        Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (hasCustom) "Change Photo" else "Pick Wallpaper")
+                    }
+                    if (hasCustom) {
+                        OutlinedButton(
+                            onClick = viewModel::clearCustomWallpaper,
+                            modifier = Modifier.testTag("reset_wallpaper_button")
+                        ) { Text("Reset") }
+                    }
+                }
+                if (hasCustom) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Backdrop Dim (${(st.settings.wallpaperDimAlpha * 100).toInt()}%)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Slider(
+                        value = st.settings.wallpaperDimAlpha,
+                        onValueChange = { a -> viewModel.updateSettings { s -> s.copy(wallpaperDimAlpha = a) } },
+                        valueRange = 0.15f..0.90f
+                    )
+                }
+            }
+        }
+        item {
+            SettingsCard("Live Home Screen Widgets") {
+                ToggleRow(
+                    title = "Shield VPN Quick Widget",
+                    subtitle = "Shows live VPN state and DNS blocked count on Home",
+                    checked = st.settings.showWidgetVpn,
+                    onCheckedChange = { viewModel.updateSettings { s -> s.copy(showWidgetVpn = it) } }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                ToggleRow(
+                    title = "Terminal & Vault Shortcut Widget",
+                    subtitle = "Quick launcher chip for Terminal with live notes & vault totals",
+                    checked = st.settings.showWidgetQuickActions,
+                    onCheckedChange = { viewModel.updateSettings { s -> s.copy(showWidgetQuickActions = it) } }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                ToggleRow(
+                    title = "Live RAM Capacity Bar",
+                    subtitle = "Displays active Recents memory usage below the icon grid",
+                    checked = st.settings.showWidgetRam,
+                    onCheckedChange = { viewModel.updateSettings { s -> s.copy(showWidgetRam = it) } }
                 )
             }
         }
@@ -261,9 +339,40 @@ private fun SecurityContactsTab(st: ExperimentOsUiState, viewModel: ExperimentOs
         }
 
         item {
+            SettingsCard("Per-App Privacy Lock (PIN)") {
+                Text(
+                    if (st.settings.lockEnabled) "Lock individual utilities, web apps, or device apps behind your offline PIN."
+                    else "Enable an offline PIN above first to protect individual apps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OsAppId.entries.forEach { app ->
+                    val lockKey = "app:${app.name}"
+                    val locked = lockKey in st.settings.lockedAppKeys
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(app.title, style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = locked,
+                            enabled = st.settings.lockEnabled,
+                            onCheckedChange = { viewModel.toggleAppPinLock(lockKey, app.title) },
+                            modifier = Modifier.testTag("lock_switch_${app.name.lowercase(Locale.US)}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             SettingsCard("Quick Contacts for Ria (Offline Dial / SMS)") {
                 Text(
-                    "Save contacts here so offline commands like \"call mum\" or \"text mum On my way\" open the system dialer/SMS app without requesting call log or SMS permissions.",
+                    "Save contacts here so offline commands like \"call Home\" or \"text Home On my way\" open the system dialer/SMS app without requesting call log or SMS permissions.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -272,7 +381,7 @@ private fun SecurityContactsTab(st: ExperimentOsUiState, viewModel: ExperimentOs
                     OutlinedTextField(
                         value = contactLabel,
                         onValueChange = { contactLabel = it },
-                        label = { Text("Name (e.g. Mum)") },
+                        label = { Text("Name (e.g. Home)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1174,12 +1283,89 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     var authBusy by remember { mutableStateOf(false) }
+    var backupPassphrase by remember { mutableStateOf("") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportEncryptedBackupZip(uri, backupPassphrase)
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importEncryptedBackupZip(uri, backupPassphrase)
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            SettingsCard("Portable Encrypted Backup (.zip)") {
+                Text(
+                    "Export or restore your settings, notes, docs, spreadsheets, bookmarks, contacts, and app groups as a single passphrase-encrypted AES-256-GCM .zip file offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = backupPassphrase,
+                    onValueChange = { backupPassphrase = it },
+                    label = { Text("Backup Passphrase (6+ chars)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("backup_zip_passphrase_input")
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            if (backupPassphrase.length < 6) {
+                                viewModel.showToast("Enter a passphrase of at least 6 characters")
+                            } else {
+                                exportBackupLauncher.launch("experiment_os_backup.eosbak.zip")
+                            }
+                        },
+                        enabled = !st.backupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_encrypted_zip_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Export ZIP")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (backupPassphrase.isBlank()) {
+                                viewModel.showToast("Enter the archive passphrase first")
+                            } else {
+                                importBackupLauncher.launch(arrayOf("application/zip", "*/*"))
+                            }
+                        },
+                        enabled = !st.backupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("import_encrypted_zip_button")
+                    ) {
+                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Import ZIP")
+                    }
+                }
+                st.backupStatusMessage?.let { msg ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(msg, style = MaterialTheme.typography.labelSmall, color = PrivacyEmerald)
+                }
+            }
+        }
         item {
             SettingsCard("Experiment OS Updates (Firestore)") {
                 Text(

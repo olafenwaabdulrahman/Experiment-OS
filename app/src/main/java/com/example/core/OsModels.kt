@@ -106,10 +106,16 @@ data class OsSettings(
     val encryptVaultFiles: Boolean = true,
     val encryptAudioMemos: Boolean = true,
     val encryptMediaFiles: Boolean = true,
+    val lockedAppKeys: List<String> = emptyList(),
+    val customWallpaperPath: String = "",
+    val wallpaperDimAlpha: Float = 0.55f,
+    val showWidgetRam: Boolean = true,
+    val showWidgetVpn: Boolean = true,
+    val showWidgetQuickActions: Boolean = true,
     val updateBannerDismissedCode: Int = 0,
-    val lastSchemaVersion: Int = 4,
+    val lastSchemaVersion: Int = 5,
     val lastBackupAtMs: Long = 0L,
-    val installedVersionCode: Int = 170
+    val installedVersionCode: Int = 200
 )
 
 data class InstalledWebApp(
@@ -254,8 +260,8 @@ sealed interface RiaCloudState {
 
 data class OsUpdateInfo(
     val id: String = "",
-    val versionName: String = "Experiment OS 1.7.0",
-    val versionCode: Int = 170,
+    val versionName: String = "Experiment OS 2.0.0",
+    val versionCode: Int = 200,
     val channel: String = "stable",
     val changelog: String = "You are running the latest built-in Experiment OS privacy build.",
     val updateAvailable: Boolean = false
