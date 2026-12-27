@@ -44,11 +44,16 @@ jobs:
             echo "sdkmanager not found at $SDKMANAGER; relying on preinstalled SDK and Gradle auto-download"
           fi
           ls -la "$SDK_ROOT/platforms" || true
-          if [ -f app/google-services.json ]; then
-            echo "google-services.json: present"
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "google-services.json: restored from GitHub Secret GOOGLE_SERVICES_JSON"
+          elif [ -f app/google-services.json ]; then
+            echo "google-services.json: present in repository"
           else
-            echo "google-services.json: missing (passthrough mode active)"
+            echo "google-services.json: missing (passthrough mode active; Google Sign-In disabled unless secret added)"
           fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Prepare debug signing keystore
         shell: bash
@@ -130,9 +135,9 @@ jobs:
             echo "### ❌ Experiment OS APK Build Failed"
             echo ""
             if [ -f build_output.log ]; then
-              echo "Last 80 lines of Gradle build log:"
+              echo "Key error lines:"
               echo '```text'
-              tail -n 80 build_output.log
+              grep -nE '^e: |Unresolved reference|> Task .* FAILED|FAILURE:|Caused by:' build_output.log | tail -n 60 || tail -n 60 build_output.log
               echo '```'
             else
               echo "Failure occurred before Gradle build started. Check the failing step above (SDK setup or Release permissions)."

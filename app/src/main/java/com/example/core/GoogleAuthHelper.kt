@@ -9,7 +9,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -41,10 +40,22 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to open Google Sign-In without an Activity context.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing (default_web_client_id).")
+    val clientIdResId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    val clientId = if (clientIdResId != 0) {
+        try {
+            context.getString(clientIdResId).takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    } else {
+        null
+    }
+    if (clientId == null) {
+        onAuthError("Google Sign-In is unavailable in this build (missing google-services.json configuration).")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
