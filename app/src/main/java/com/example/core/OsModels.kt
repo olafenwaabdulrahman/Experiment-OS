@@ -115,7 +115,7 @@ data class OsSettings(
     val updateBannerDismissedCode: Int = 0,
     val lastSchemaVersion: Int = 5,
     val lastBackupAtMs: Long = 0L,
-    val installedVersionCode: Int = 200,
+    val installedVersionCode: Int = 201,
     val appliedPatchVersions: List<Int> = emptyList()
 )
 
@@ -261,8 +261,8 @@ sealed interface RiaCloudState {
 
 data class OsUpdateInfo(
     val id: String = "",
-    val versionName: String = "Experiment OS 2.0.0",
-    val versionCode: Int = 200,
+    val versionName: String = "Experiment OS 2.0.1",
+    val versionCode: Int = 201,
     val channel: String = "stable",
     val changelog: String = "You are running the latest built-in Experiment OS privacy build.",
     val updateAvailable: Boolean = false,

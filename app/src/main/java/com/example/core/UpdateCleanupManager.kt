@@ -15,8 +15,8 @@ data class CleanupReport(
  * and unreferenced ZIP vault archives without touching any active user files.
  */
 object UpdateCleanupManager {
-    const val CURRENT_VERSION_CODE = 200
-    const val CURRENT_VERSION_NAME = "Experiment OS 2.0.0"
+    const val CURRENT_VERSION_CODE = 201
+    const val CURRENT_VERSION_NAME = "Experiment OS 2.0.1"
 
     fun runStaleCleanup(
         context: Context,

@@ -65,6 +65,7 @@ import com.example.R
 import com.example.core.*
 import com.example.ui.components.*
 import com.example.ui.theme.AlertAmber
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.PrivacyEmerald
 import com.example.ui.theme.ThreatCrimson
 import com.example.ui.utilities.*
@@ -705,11 +706,32 @@ private fun HomeRecentsScreen(
                         style = MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    Text(
-                        text = dateText,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = dateText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = PrivacyEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, PrivacyEmerald.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("home_version_badge")
+                        ) {
+                            Text(
+                                text = "v${UpdateCleanupManager.CURRENT_VERSION_NAME.substringAfterLast(' ')}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = JetBrainsMonoFontFamily
+                                ),
+                                color = PrivacyEmerald,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
                 PrivacyScorePill(
                     score = state.privacyScore,
