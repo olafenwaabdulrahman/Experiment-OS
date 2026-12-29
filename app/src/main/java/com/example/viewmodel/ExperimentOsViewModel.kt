@@ -144,6 +144,8 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
     private var riaJob: Job? = null
     private var clipboardClearJob: Job? = null
     private var toastJob: Job? = null
+    private var telemetryJob: Job? = null
+    private var imeStatusJob: Job? = null
 
     init {
         val loaded = store.load()
@@ -327,34 +329,44 @@ class ExperimentOsViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun refreshTelemetry() {
-        val t = SystemProbeHelper.gatherTelemetry(appContext)
-        val net = NetworkStatusHelper.readSnapshot(appContext)
-        val (maxSlots, ramBudgetMb) = computeRecentsCapacity()
-        val caps = DeviceCapabilities.probe(appContext)
-        _state.update {
-            it.copy(
-                telemetry = t,
-                networkSnapshot = net,
-                maxRecentsSlots = maxSlots,
-                recentsRamBudgetMb = ramBudgetMb,
-                deviceCapabilities = caps,
-                imeEnabled = caps.imeEnabled,
-                imeSelected = caps.imeSelected
-            )
+        telemetryJob?.cancel()
+        telemetryJob = viewModelScope.launch(Dispatchers.IO) {
+            val t = SystemProbeHelper.gatherTelemetry(appContext)
+            val net = NetworkStatusHelper.readSnapshot(appContext)
+            val (maxSlots, ramBudgetMb) = computeRecentsCapacity()
+            val caps = DeviceCapabilities.probe(appContext)
+            _state.update {
+                it.copy(
+                    telemetry = t,
+                    networkSnapshot = net,
+                    maxRecentsSlots = maxSlots,
+                    recentsRamBudgetMb = ramBudgetMb,
+                    deviceCapabilities = caps,
+                    imeEnabled = caps.imeEnabled,
+                    imeSelected = caps.imeSelected
+                )
+            }
         }
     }
 
     fun refreshNetworkStatus() {
-        val net = NetworkStatusHelper.readSnapshot(appContext)
-        _state.update { it.copy(networkSnapshot = net) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val net = NetworkStatusHelper.readSnapshot(appContext)
+            _state.update { it.copy(networkSnapshot = net) }
+        }
     }
 
     fun refreshImeStatus() {
-        _state.update {
-            it.copy(
-                imeEnabled = ExperimentOsImeService.isImeEnabled(appContext),
-                imeSelected = ExperimentOsImeService.isImeSelected(appContext)
-            )
+        imeStatusJob?.cancel()
+        imeStatusJob = viewModelScope.launch(Dispatchers.IO) {
+            val enabled = ExperimentOsImeService.isImeEnabled(appContext)
+            val selected = ExperimentOsImeService.isImeSelected(appContext)
+            _state.update {
+                it.copy(
+                    imeEnabled = enabled,
+                    imeSelected = selected
+                )
+            }
         }
     }
 

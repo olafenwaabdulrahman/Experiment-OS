@@ -206,6 +206,25 @@ fun PrivacyDashboardScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text("Accessibility") }
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Blocked by \"Restricted setting\"? Open App Info → ⋮ → Allow restricted settings.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { OsResetHelper.openAppInfoSettings(context) },
+                                modifier = Modifier.testTag("privacy_open_app_info_button")
+                            ) {
+                                Text("App Info")
+                            }
+                        }
                     }
                 }
             }

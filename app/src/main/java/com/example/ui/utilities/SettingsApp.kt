@@ -59,6 +59,14 @@ fun SettingsApp(viewModel: ExperimentOsViewModel) {
     val st by viewModel.state.collectAsState()
     var activeTab by remember { mutableStateOf(SettingsTab.PRIVACY) }
 
+    LaunchedEffect(activeTab) {
+        when (activeTab) {
+            SettingsTab.SYSTEM -> viewModel.refreshTelemetry()
+            SettingsTab.IMPORT -> viewModel.refreshInstalledApps()
+            else -> Unit
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         OsAppHeader(
             appId = OsAppId.SETTINGS,
@@ -77,15 +85,7 @@ fun SettingsApp(viewModel: ExperimentOsViewModel) {
             SettingsTab.entries.forEach { tab ->
                 FilterChip(
                     selected = activeTab == tab,
-                    onClick = {
-                        activeTab = tab
-                        if (tab == SettingsTab.SYSTEM) {
-                            viewModel.refreshTelemetry()
-                            viewModel.refreshImeStatus()
-                        } else if (tab == SettingsTab.IMPORT) {
-                            viewModel.refreshInstalledApps()
-                        }
-                    },
+                    onClick = { activeTab = tab },
                     label = { Text(tab.label) },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -104,11 +104,7 @@ fun SettingsApp(viewModel: ExperimentOsViewModel) {
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp)
                     .minimumInteractiveComponentSize()
-                    .clickable {
-                        activeTab = SettingsTab.SYSTEM
-                        viewModel.refreshTelemetry()
-                        viewModel.refreshImeStatus()
-                    }
+                    .clickable { activeTab = SettingsTab.SYSTEM }
                     .testTag("home_launcher_safe_exit_banner")
             ) {
                 Row(
@@ -933,15 +929,69 @@ private fun SystemLauncherRootTab(st: ExperimentOsUiState, viewModel: Experiment
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = { ExperimentOsAccessibilityService.openAccessibilitySettings(context) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_accessibility_settings_button")
+                Surface(
+                    color = AlertAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, AlertAmber.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Accessibility Settings")
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = AlertAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                "Seeing \"Restricted setting\" on Android 13+?",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AlertAmber
+                            )
+                        }
+                        Text(
+                            "Android locks Accessibility for sideloaded APKs by default. To unlock it:\n1. Tap Open App Info below\n2. Tap ⋮ (top-right corner) → Allow restricted settings\n3. Enter your PIN/pattern, return to Accessibility, and turn Experiment OS ON.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Tip: Display Over Apps (Overlay) above is NOT restricted and works immediately for the OS chrome bar.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PrivacyEmerald
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = { OsResetHelper.openAppInfoSettings(context) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_app_info_restricted_button")
+                    ) {
+                        Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open App Info")
+                    }
+                    FilledTonalButton(
+                        onClick = { ExperimentOsAccessibilityService.openAccessibilitySettings(context) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_accessibility_settings_button")
+                    ) {
+                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Accessibility")
+                    }
                 }
             }
         }
@@ -1281,7 +1331,6 @@ private fun ImportCenterTab(st: ExperimentOsUiState, viewModel: ExperimentOsView
 private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: ExperimentOsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
     var authBusy by remember { mutableStateOf(false) }
     var backupPassphrase by remember { mutableStateOf("") }
 
@@ -1532,7 +1581,7 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
                             authBusy = true
                             onGoogleSignInClicked(
                                 context = context,
-                                credentialManager = credentialManager,
+                                credentialManager = CredentialManager.create(context),
                                 scope = scope,
                                 onAuthSuccess = {
                                     authBusy = false
@@ -1589,7 +1638,7 @@ private fun CloudUpdatesBackupTab(st: ExperimentOsUiState, viewModel: Experiment
                     Spacer(modifier = Modifier.height(6.dp))
                     TextButton(
                         onClick = {
-                            signOutGoogle(credentialManager, scope) {
+                            signOutGoogle(CredentialManager.create(context), scope) {
                                 viewModel.refreshAuthUser()
                                 viewModel.showToast("Signed out — offline OS unaffected")
                             }
