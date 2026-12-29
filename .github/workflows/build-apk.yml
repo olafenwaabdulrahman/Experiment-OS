@@ -46,11 +46,19 @@ jobs:
           ls -la "$SDK_ROOT/platforms" || true
           if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "google-services.json: restored from GitHub Secret GOOGLE_SERVICES_JSON"
+            if python3 -c "import json; d=json.load(open('app/google-services.json')); assert 'project_info' in d and 'client' in d"; then
+              echo "google-services.json: validated and restored from GitHub Secret GOOGLE_SERVICES_JSON"
+              echo "FIREBASE_STATUS=enabled" >> "$GITHUB_ENV"
+            else
+              echo "ERROR: GOOGLE_SERVICES_JSON secret is not valid google-services.json content!"
+              exit 1
+            fi
           elif [ -f app/google-services.json ]; then
             echo "google-services.json: present in repository"
+            echo "FIREBASE_STATUS=enabled" >> "$GITHUB_ENV"
           else
-            echo "google-services.json: missing (passthrough mode active; Google Sign-In disabled unless secret added)"
+            echo "google-services.json: missing (offline-only APK; add GOOGLE_SERVICES_JSON secret for Firestore/Auth/AI)"
+            echo "FIREBASE_STATUS=missing" >> "$GITHUB_ENV"
           fi
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -122,6 +130,11 @@ jobs:
           {
             echo "### ✅ Experiment OS v${VERSION} APK Published"
             echo ""
+            if [ "${FIREBASE_STATUS:-missing}" = "enabled" ]; then
+              echo "- **Firebase (Updates / Auth / AI):** ✅ Enabled (\`GOOGLE_SERVICES_JSON\` verified)"
+            else
+              echo "- **Firebase (Updates / Auth / AI):** ⚠️ Offline-only (\`GOOGLE_SERVICES_JSON\` secret was NOT set)"
+            fi
             echo "- **Latest Release APK:** https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Experiment-OS-latest.apk"
             echo "- **All Releases:** https://github.com/${GITHUB_REPOSITORY}/releases"
             echo "- **GitHub Pages Site:** Will automatically serve the latest APK from Releases."

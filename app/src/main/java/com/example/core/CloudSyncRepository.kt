@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import com.example.R
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -48,12 +49,30 @@ class CloudSyncRepository(context: Context) {
         auth.currentUser?.uid
             ?: throw IllegalStateException("Sign in with Google to use cloud backup.")
 
+    private fun isFirebaseReady(): Boolean =
+        try {
+            FirebaseApp.getApps(appContext).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+
+    private fun requireFirebaseReady(): Result<Unit> =
+        if (isFirebaseReady()) {
+            Result.success(Unit)
+        } else {
+            Result.failure(
+                IllegalStateException("Firebase is not configured in this APK build. Add GOOGLE_SERVICES_JSON secret in GitHub Actions and rebuild.")
+            )
+        }
+
     /**
      * Fetches ALL pending OS delta updates strictly newer than [installedVersionCode],
      * sorted from OLDEST to NEWEST so skipped intermediate versions (e.g. 1.5 -> 1.6 -> 1.7 -> 2.0)
      * are downloaded and applied in order.
      */
     suspend fun fetchPendingOsUpdates(installedVersionCode: Int): Result<List<OsUpdateInfo>> {
+        val ready = requireFirebaseReady()
+        if (ready.isFailure) return Result.failure(ready.exceptionOrNull()!!)
         val path = "os_updates"
         return try {
             val snapshot = db.collection(path)
@@ -96,6 +115,8 @@ class CloudSyncRepository(context: Context) {
      * Fetches all Base64 ZIP chunks for a delta update (> 1 MB split across chunk docs).
      */
     suspend fun fetchUpdateChunks(updateId: String, expectedCount: Int): Result<List<FirestoreOsUpdateChunk>> {
+        val ready = requireFirebaseReady()
+        if (ready.isFailure) return Result.failure(ready.exceptionOrNull()!!)
         val safeCount = expectedCount.coerceIn(1, 50)
         val path = "os_updates/$updateId/chunks"
         return try {
